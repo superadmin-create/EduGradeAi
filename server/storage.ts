@@ -29,6 +29,7 @@ export interface IStorage {
   getSubmissionsByStudent(studentId: string): Promise<Submission[]>;
   getSubmissionByAssignmentAndEmail(assignmentId: string, email: string): Promise<Submission | undefined>;
   createSubmission(submission: InsertSubmission): Promise<Submission>;
+  createPublicSubmission(submission: InsertSubmission, needsVisionProcessing: boolean): Promise<{ submission: Submission; created: boolean }>;
   updateSubmission(id: string, submission: Partial<Submission>): Promise<Submission | undefined>;
   deleteSubmission(id: string): Promise<boolean>;
 
@@ -282,6 +283,27 @@ export class DatabaseStorage implements IStorage {
       fileName: insertSubmission.fileName || null,
     }).returning();
     return submission;
+  }
+
+  async createPublicSubmission(insertSubmission: InsertSubmission, needsVisionProcessing: boolean): Promise<{ submission: Submission; created: boolean }> {
+    const email = insertSubmission.studentEmail?.toLowerCase().trim();
+    if (!email) throw new Error("Email address is required");
+    return db.transaction(async (tx) => {
+      // Historical duplicates prevent a unique index. Serialize public uploads
+      // across server instances so a retry cannot create a second submission.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${insertSubmission.assignmentId}), hashtext(${email}))`);
+      const [existing] = await tx.select().from(submissions).where(and(
+        eq(submissions.assignmentId, insertSubmission.assignmentId),
+        eq(submissions.studentEmail, email)
+      )).limit(1);
+      if (existing) return { submission: existing, created: false };
+      const [submission] = await tx.insert(submissions).values({
+        ...insertSubmission,
+        studentEmail: email,
+        needsVisionProcessing,
+      }).returning();
+      return { submission, created: true };
+    });
   }
 
   async updateSubmission(id: string, updateData: Partial<Submission>): Promise<Submission | undefined> {

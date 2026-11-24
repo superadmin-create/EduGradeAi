@@ -1161,8 +1161,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
 
-      // One submission per email per assignment. A DB unique index backs this
-      // up in case two requests race past this check at the same instant.
+      // Quick rejection before file processing; the transactional insert also
+      // protects against simultaneous uploads and retries.
       const existingSubmission = await storage.getSubmissionByAssignmentAndEmail(assignment.id, normalizedEmail);
       if (existingSubmission) {
         return res.status(409).json({ message: "You have already submitted this assignment. Only one submission is allowed per email address." });
@@ -1175,7 +1175,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Validate file if provided
       if (req.file) {
-        validateFileUpload(req.file);
+        try {
+          validateFileUpload(req.file);
+        } catch (error) {
+          return res.status(400).json({ message: (error as Error).message });
+        }
       }
 
       let content = "";
@@ -1212,7 +1216,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Create submission with extracted content (or placeholder if Vision processing needed)
-      const submission = await storage.createSubmission({
+      const { submission, created } = await storage.createPublicSubmission({
         assignmentId: assignment.id,
         studentName,
         studentId,
@@ -1221,11 +1225,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         fileName,
         rawFileData,
         fileMimeType,
-      });
-      
-      // Flag for Vision processing if needed
-      if (needsVisionProcessing) {
-        await storage.updateSubmission(submission.id, { needsVisionProcessing: true });
+      }, needsVisionProcessing);
+      if (!created) {
+        return res.status(409).json({ message: "You have already submitted this assignment. Only one submission is allowed per email address." });
       }
 
       // Send confirmation email if student provided email
@@ -1280,7 +1282,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         })();
       }
     } catch (error) {
-      res.status(400).json({ message: "Failed to submit assignment", error: (error as Error).message });
+      console.error("Public submission could not be completed", {
+        name: (error as Error).name,
+        code: (error as Error & { code?: string }).code,
+      });
+      res.status(503).json({ message: "The submission server could not complete your upload. Please try again shortly." });
     }
   });
 

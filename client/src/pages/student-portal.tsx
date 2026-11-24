@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { useDropzone } from "react-dropzone";
+import { submitStudentAssignment } from "@/lib/student-submission";
 import { Upload, FileText, CheckCircle, GraduationCap, BookOpen, Mail, Shield, ArrowLeft } from "lucide-react";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 
@@ -124,47 +125,9 @@ export default function StudentPortal() {
   });
 
   const submitMutation = useMutation({
-    mutationFn: async (formData: FormData) => {
-      const maxRetries = 3;
-      let lastError: Error | null = null;
-      
-      for (let attempt = 1; attempt <= maxRetries; attempt++) {
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 60000);
-          
-          const res = await fetch(`/api/public/${collegeCode}/assignments/${selectedAssignment}/submit`, {
-            method: "POST",
-            body: formData,
-            signal: controller.signal,
-          });
-          
-          clearTimeout(timeoutId);
-          
-          if (!res.ok) {
-            const error = await res.json();
-            throw new Error(error.message || "Submission failed");
-          }
-          return res.json();
-        } catch (error) {
-          lastError = error as Error;
-          
-          if (error instanceof Error && error.name === "AbortError") {
-            lastError = new Error("Upload timed out. Please try again.");
-          } else if (error instanceof TypeError && error.message === "Failed to fetch") {
-            lastError = new Error("Network connection lost. Please check your internet and try again.");
-          }
-          
-          if (attempt < maxRetries) {
-            const delay = Math.min(1000 * Math.pow(2, attempt - 1), 5000);
-            await new Promise(resolve => setTimeout(resolve, delay));
-            continue;
-          }
-        }
-      }
-      
-      throw lastError || new Error("Submission failed after multiple attempts");
-    },
+    mutationFn: (formData: FormData) => submitStudentAssignment(
+      `/api/public/${collegeCode}/assignments/${selectedAssignment}/submit`, formData
+    ),
     onSuccess: () => {
       setIsSubmitted(true);
       toast({
@@ -175,7 +138,7 @@ export default function StudentPortal() {
     onError: (error: Error) => {
       toast({
         title: "Submission Failed",
-        description: error.message + " Please try again.",
+        description: error.message,
         variant: "destructive",
       });
     },
@@ -261,6 +224,7 @@ export default function StudentPortal() {
     const formData = new FormData();
     formData.append("studentName", studentName);
     formData.append("studentId", studentId);
+    formData.append("studentEmail", verifiedEmail || studentEmail);
     formData.append("otpRequestId", otpRequestId);
     formData.append("file", file);
 

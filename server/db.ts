@@ -10,4 +10,11 @@ if (!process.env.DATABASE_URL) {
 }
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+// pg emits errors when an idle connection is closed by the database. Without
+// a listener, EventEmitter treats this as fatal and disconnects every upload.
+pool.on("error", (error) => {
+  console.error("Idle database connection closed; the pool will replace it.", {
+    code: (error as Error & { code?: string }).code,
+  });
+});
 export const db = drizzle(pool, { schema });
