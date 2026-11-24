@@ -4,3 +4,4 @@
 - [Verifying against real corpus size](verify-with-real-data.md) — this project's corpus is thousands of submissions; validate perf/quality on real data before shipping matching logic.
 - [Submission delete must clear all dependent tables](submission-delete-fk.md) — grading_results, plagiarism_results, and cross_assignment_flags all FK to submissions; delete must clear all three.
 - [Public upload retry safety](public-upload-reliability.md) — preserve historical duplicates; serialize new public inserts per assignment/email and verify saved receipt after uncertain responses.
+- [LeapUp brand direction](leapup-brand.md) — match the user’s existing leapup.in website and use their supplied logo.

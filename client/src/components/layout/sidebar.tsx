@@ -1,8 +1,8 @@
 import { useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
+import BrandLogo from "@/components/brand-logo";
 import {
-  GraduationCap,
   LayoutDashboard,
   Upload,
   FileText,
@@ -31,10 +31,8 @@ interface SidebarProps {
 
 function Brand() {
   return (
-    <div className="flex items-center gap-3 px-6 py-7">
-      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sidebar-primary text-sidebar-primary-foreground shadow-sm">
-        <GraduationCap className="h-5 w-5" aria-hidden="true" />
-      </div>
+    <div className="flex flex-col items-start gap-3 px-6 py-7">
+      <BrandLogo onDark className="w-[136px]" />
       <div>
         <h1 className="font-display text-[15px] font-extrabold tracking-tight text-white">AI Grader</h1>
         <p className="mt-0.5 text-[11px] tracking-wide text-sidebar-foreground/70">FACULTY WORKSPACE</p>

@@ -9,8 +9,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { useDropzone } from "react-dropzone";
 import { submitStudentAssignment } from "@/lib/student-submission";
-import { Upload, FileText, CheckCircle, GraduationCap, BookOpen, Mail, Shield, ArrowLeft } from "lucide-react";
+import { Upload, FileText, CheckCircle, BookOpen, Mail, Shield, ArrowLeft } from "lucide-react";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
+import BrandLogo from "@/components/brand-logo";
 
 interface PublicAssignment {
   id: string;
@@ -246,7 +247,7 @@ export default function StudentPortal() {
 
   if (collegeLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
+      <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
       </div>
     );
@@ -254,7 +255,7 @@ export default function StudentPortal() {
 
   if (collegeError || !college) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
+      <div className="min-h-screen flex items-center justify-center bg-background">
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
             <CardTitle className="text-red-600">College Not Found</CardTitle>
@@ -269,12 +270,12 @@ export default function StudentPortal() {
 
   if (isSubmitted) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
+      <div className="min-h-screen flex items-center justify-center bg-background p-4">
         <Card className="w-full max-w-md">
           <CardContent className="pt-6 text-center">
             <CheckCircle className="h-16 w-16 text-green-500 mx-auto mb-4" />
-            <h2 className="text-2xl font-bold text-gray-900 mb-2">Submission Successful!</h2>
-            <p className="text-gray-600 mb-6">
+            <h2 className="text-2xl font-bold text-foreground mb-2">Submission Successful!</h2>
+            <p className="text-muted-foreground mb-6">
               Your assignment has been submitted to {college.name}. You will receive your grade once it's been reviewed.
             </p>
             <Button onClick={resetForm} data-testid="button-submit-another">
@@ -287,33 +288,33 @@ export default function StudentPortal() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
+    <div className="min-h-screen bg-background p-4">
       <div className="max-w-2xl mx-auto">
         <div className="text-center mb-8 pt-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-primary rounded-full mb-4">
-            <GraduationCap className="h-8 w-8 text-white" />
+          <div className="mb-6 flex justify-center">
+            <BrandLogo className="w-[144px]" />
           </div>
-          <h1 className="text-3xl font-bold text-gray-900" data-testid="text-college-name">{college.name}</h1>
-          <p className="text-gray-600 mt-2">Student Assignment Submission Portal</p>
+          <h1 className="font-display text-3xl font-bold text-foreground" data-testid="text-college-name">{college.name}</h1>
+          <p className="text-muted-foreground mt-2">Student Assignment Submission Portal</p>
         </div>
 
         <div className="flex items-center justify-center gap-4 mb-6">
           <div className={`flex items-center gap-2 ${step === "email" ? "text-primary font-semibold" : verifiedEmail ? "text-green-600" : "text-gray-400"}`}>
-            <div className={`w-8 h-8 rounded-full flex items-center justify-center ${step === "email" ? "bg-primary text-white" : verifiedEmail ? "bg-green-600 text-white" : "bg-gray-200"}`}>
+            <div className={`w-8 h-8 rounded-full flex items-center justify-center ${step === "email" ? "bg-primary text-primary-foreground" : verifiedEmail ? "bg-green-600 text-white" : "bg-gray-200"}`}>
               {verifiedEmail ? <CheckCircle className="h-5 w-5" /> : "1"}
             </div>
             <span className="hidden sm:inline">Verify Email</span>
           </div>
-          <div className="w-12 h-0.5 bg-gray-200"></div>
+          <div className="w-12 h-0.5 bg-border"></div>
           <div className={`flex items-center gap-2 ${step === "otp" ? "text-primary font-semibold" : verifiedEmail ? "text-green-600" : "text-gray-400"}`}>
-            <div className={`w-8 h-8 rounded-full flex items-center justify-center ${step === "otp" ? "bg-primary text-white" : verifiedEmail ? "bg-green-600 text-white" : "bg-gray-200"}`}>
+            <div className={`w-8 h-8 rounded-full flex items-center justify-center ${step === "otp" ? "bg-primary text-primary-foreground" : verifiedEmail ? "bg-green-600 text-white" : "bg-gray-200"}`}>
               {verifiedEmail ? <CheckCircle className="h-5 w-5" /> : "2"}
             </div>
             <span className="hidden sm:inline">Enter Code</span>
           </div>
-          <div className="w-12 h-0.5 bg-gray-200"></div>
+          <div className="w-12 h-0.5 bg-border"></div>
           <div className={`flex items-center gap-2 ${step === "submission" ? "text-primary font-semibold" : "text-gray-400"}`}>
-            <div className={`w-8 h-8 rounded-full flex items-center justify-center ${step === "submission" ? "bg-primary text-white" : "bg-gray-200"}`}>
+            <div className={`w-8 h-8 rounded-full flex items-center justify-center ${step === "submission" ? "bg-primary text-primary-foreground" : "bg-gray-200"}`}>
               3
             </div>
             <span className="hidden sm:inline">Submit</span>
@@ -515,7 +516,7 @@ export default function StudentPortal() {
                   <div
                     {...getRootProps()}
                     className={`border-2 border-dashed rounded-lg p-8 text-center cursor-pointer transition-colors
-                      ${isDragActive ? "border-primary bg-primary/5" : "border-gray-300 hover:border-primary/50"}
+                    ${isDragActive ? "border-primary bg-secondary" : "border-border hover:border-primary/50"}
                       ${file ? "bg-green-50 border-green-300" : ""}`}
                     data-testid="dropzone-file"
                   >
@@ -525,16 +526,16 @@ export default function StudentPortal() {
                         <FileText className="h-8 w-8 text-green-600" />
                         <div>
                           <p className="font-medium text-green-700" data-testid="text-file-name">{file.name}</p>
-                          <p className="text-sm text-gray-500">{(file.size / 1024).toFixed(1)} KB</p>
+                          <p className="text-sm text-muted-foreground">{(file.size / 1024).toFixed(1)} KB</p>
                         </div>
                       </div>
                     ) : (
                       <div>
-                        <Upload className="h-10 w-10 text-gray-400 mx-auto mb-2" />
-                        <p className="text-gray-600">
+                        <Upload className="h-10 w-10 text-muted-foreground mx-auto mb-2" />
+                        <p className="text-muted-foreground">
                           {isDragActive ? "Drop your file here" : "Drag and drop your file here, or click to browse"}
                         </p>
-                        <p className="text-sm text-gray-400 mt-1">Supported: PDF, DOC, DOCX, PPTX, XLSX, XLS, CSV, TXT, MD, PNG, JPG, GIF (max 10MB)</p>
+                        <p className="text-sm text-muted-foreground mt-1">Supported: PDF, DOC, DOCX, PPTX, XLSX, XLS, CSV, TXT, MD, PNG, JPG, GIF (max 10MB)</p>
                       </div>
                     )}
                   </div>
@@ -563,7 +564,7 @@ export default function StudentPortal() {
           </Card>
         )}
 
-        <p className="text-center text-gray-500 text-sm mt-6">
+        <p className="text-center text-muted-foreground text-sm mt-6">
           Having trouble? Contact your professor or institution administrator.
         </p>
       </div>
