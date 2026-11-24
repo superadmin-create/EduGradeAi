@@ -11,7 +11,7 @@ import { useDropzone } from "react-dropzone";
 import { submitStudentAssignment } from "@/lib/student-submission";
 import { Upload, FileText, CheckCircle, BookOpen, Mail, Shield, ArrowLeft } from "lucide-react";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
-import BrandLogo from "@/components/brand-logo";
+import StudentPortalHeading from "@/components/student-portal-heading";
 
 interface PublicAssignment {
   id: string;
@@ -290,13 +290,7 @@ export default function StudentPortal() {
   return (
     <div className="min-h-screen bg-background p-4">
       <div className="max-w-2xl mx-auto">
-        <div className="text-center mb-8 pt-8">
-          <div className="mb-6 flex justify-center">
-            <BrandLogo className="w-[144px]" />
-          </div>
-          <h1 className="font-display text-3xl font-bold text-foreground" data-testid="text-college-name">{college.name}</h1>
-          <p className="text-muted-foreground mt-2">Student Assignment Submission Portal</p>
-        </div>
+        <StudentPortalHeading collegeName={college.name} />
 
         <div className="flex items-center justify-center gap-4 mb-6">
           <div className={`flex items-center gap-2 ${step === "email" ? "text-primary font-semibold" : verifiedEmail ? "text-green-600" : "text-gray-400"}`}>

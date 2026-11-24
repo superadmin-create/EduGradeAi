@@ -6,9 +6,19 @@ import { Router } from "wouter";
 import Sidebar from "../client/src/components/layout/sidebar";
 import Header from "../client/src/components/layout/header";
 import StatsCards from "../client/src/components/dashboard/stats-cards";
+import StudentPortalHeading from "../client/src/components/student-portal-heading";
 
 // Render real components with synthetic query data; app authentication stays intact.
 Object.assign(globalThis, { React });
+for (const name of ["Leapup", "LEAP UP", "Leapup (Main Admin)", "SXCA College"]) {
+  const html = renderToStaticMarkup(<StudentPortalHeading collegeName={name} />);
+  assert.equal((html.match(/<img /g) || []).length, 1);
+  assert.equal((html.match(/<h1 /g) || []).length, 1);
+  assert.match(html, /Student Assignment Submission Portal/);
+  if (name === "SXCA College") assert.match(html, /SXCA College/);
+  else assert.ok(!html.includes(`>${name}<`), "Repeated brand text should be hidden");
+}
+console.log("PASS student portal keeps one logo and preserves other college names");
 for (const quota of [null, 100, 0]) {
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
   client.setQueryData(["/api/auth/session"], {

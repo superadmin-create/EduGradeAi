@@ -9,7 +9,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useDropzone } from "react-dropzone";
 import { submitStudentAssignment } from "@/lib/student-submission";
 import { Upload, FileText, CheckCircle, BookOpen, Calendar, Award, Mail, ArrowRight } from "lucide-react";
-import BrandLogo from "@/components/brand-logo";
+import StudentPortalHeading from "@/components/student-portal-heading";
 
 interface PublicAssignment {
   id: string;
@@ -298,13 +298,7 @@ export default function StudentAssignmentPortal() {
   return (
     <div className="min-h-screen bg-background p-4">
       <div className="max-w-2xl mx-auto">
-        <div className="text-center mb-8 pt-8">
-          <div className="mb-6 flex justify-center">
-            <BrandLogo className="w-[144px]" />
-          </div>
-          <h1 className="font-display text-3xl font-bold text-foreground" data-testid="text-college-name">{college.name}</h1>
-          <p className="text-muted-foreground mt-2">Student Assignment Submission Portal</p>
-        </div>
+        <StudentPortalHeading collegeName={college.name} />
 
         <Card className="mb-6">
           <CardHeader>
