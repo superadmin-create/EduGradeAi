@@ -34,37 +34,9 @@ export default function RecentAssignments() {
     queryKey: ["/api/assignments"],
   });
 
-  // Fetch submission counts and grading progress for each assignment
-  const { data: assignmentStats = {} } = useQuery<Record<string, { submissions: number; graded: number }>>({
-    queryKey: ["/api/assignments", "dashboard-stats"],
-    queryFn: async () => {
-      if (!assignments) return {};
-      
-      const stats: Record<string, { submissions: number; graded: number }> = {};
-      
-      for (const assignment of assignments) {
-        try {
-          const response = await fetch(`/api/assignments/${assignment.id}/submissions`, {
-            credentials: "include",
-          });
-          if (response.ok) {
-            const submissions = await response.json();
-            const gradedCount = submissions.filter((s: any) => s.isGraded).length;
-            stats[assignment.id] = { 
-              submissions: submissions.length, 
-              graded: gradedCount 
-            };
-          } else {
-            stats[assignment.id] = { submissions: 0, graded: 0 };
-          }
-        } catch {
-          stats[assignment.id] = { submissions: 0, graded: 0 };
-        }
-      }
-      
-      return stats;
-    },
-    enabled: !!assignments && assignments.length > 0,
+  const { data: assignmentStats = {}, isLoading: countsLoading, error: countsError } = useQuery<Record<string, { submissions: number; graded: number }>>({
+    queryKey: ["/api/assignments", "summary"],
+    staleTime: 30000,
   });
 
   const deleteAssignmentMutation = useMutation({
@@ -200,7 +172,7 @@ export default function RecentAssignments() {
                 <div className="flex items-center text-sm text-muted-foreground">
                   <Users className="mr-2 w-4 h-4" />
                   <span data-testid={`text-submissions-${assignment.id}`}>
-                    {assignmentStats[assignment.id]?.submissions || 0} submissions
+                    {countsError ? "Counts unavailable" : countsLoading ? "Loading count…" : `${assignmentStats[assignment.id]?.submissions || 0} submissions`}
                   </span>
                 </div>
                 
@@ -220,7 +192,7 @@ export default function RecentAssignments() {
                     <>
                       <div className="flex items-center justify-between text-xs text-muted-foreground mb-1">
                         <span>Grading Progress</span>
-                        <span>{progress}%</span>
+                        <span>{countsError ? "Unavailable" : countsLoading ? "…" : `${progress}%`}</span>
                       </div>
                       <div className="w-full bg-muted rounded-full h-2">
                         <div className="progress-bar h-2 rounded-full" style={{ width: `${progress}%` }}></div>

@@ -213,6 +213,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/assignments/summary", requireAuth, async (req, res) => {
+    try {
+      res.json(await storage.getAssignmentSummaries(req.session.userId!));
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch assignment counts" });
+    }
+  });
+
   app.get("/api/assignments/:id", requireAuth, async (req, res) => {
     try {
       const assignment = await storage.getAssignment(req.params.id);
@@ -292,13 +300,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const collegeId = req.session.collegeId!;
       const allSubmissions = await storage.getAllSubmissionsByCollege(collegeId);
-      const collegeAssignments = await storage.getAssignmentsByCollege(collegeId);
-      const assignmentMap = new Map(collegeAssignments.map(a => [a.id, a.title]));
-      const enriched = allSubmissions.map(sub => ({
-        ...sub,
-        assignmentTitle: assignmentMap.get(sub.assignmentId) || "Unknown",
-      }));
-      res.json(enriched);
+      res.json(allSubmissions);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch submissions" });
     }

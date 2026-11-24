@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo, useDeferredValue } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Search, FileText, User, Calendar, CheckCircle, Clock, Download, FileSpreadsheet, Trash2, Shield, AlertTriangle, Bot, Users, RefreshCw, Mail, GitCompare } from "lucide-react";
@@ -33,6 +33,9 @@ export default function Submissions() {
   const assignmentFromQuery = searchParams.get('assignment') || "all";
   
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [page, setPage] = useState(1);
+  const pageSize = 50;
   const [selectedAssignment, setSelectedAssignment] = useState<string>(assignmentFromQuery);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
   const [exportDate, setExportDate] = useState<Date | undefined>(undefined);
@@ -54,7 +57,10 @@ export default function Submissions() {
     mutationFn: async (id: string) => {
       await apiRequest("DELETE", `/api/submissions/${id}`);
     },
-    onSuccess: () => {
+    onSuccess: (_data, id) => {
+      queryClient.setQueryData<Submission[]>(["/api/submissions/all"], (previous) => previous?.filter((submission) => submission.id !== id));
+      queryClient.invalidateQueries({ queryKey: ["/api/submissions/all"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/cross-similarity/flagged"] });
       toast({
         title: "Deleted",
         description: "Submission deleted successfully",
@@ -294,29 +300,34 @@ export default function Submissions() {
     }
   }, [crossFlagsData]);
 
-  // Filter by selected assignment on the client side
-  const submissions = selectedAssignment === "all" 
-    ? allSubmissions 
-    : allSubmissions.filter((sub: Submission) => sub.assignmentId === selectedAssignment);
-
-  // Filter submissions based on search query and date filter
-  const filteredSubmissions = submissions?.filter((submission: Submission) => {
+  // Search the entire dataset, but don't repeat filtering on every row-action
+  // state update or make typing wait for thousands of cards to render.
+  const filteredSubmissions = useMemo(() => {
+    const search = deferredSearchQuery.toLowerCase();
+    const filterDate = appliedDateFilter ? format(appliedDateFilter, "yyyy-MM-dd") : null;
+    return allSubmissions.filter((submission: Submission) => {
+    if (selectedAssignment !== "all" && submission.assignmentId !== selectedAssignment) return false;
     // Text search filter
-    const matchesSearch = submission.studentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      submission.studentId.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (submission.studentEmail && submission.studentEmail.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (submission.assignmentTitle && submission.assignmentTitle.toLowerCase().includes(searchQuery.toLowerCase()));
+    const matchesSearch = submission.studentName.toLowerCase().includes(search) ||
+      submission.studentId.toLowerCase().includes(search) ||
+      (submission.studentEmail && submission.studentEmail.toLowerCase().includes(search)) ||
+      (submission.assignmentTitle && submission.assignmentTitle.toLowerCase().includes(search));
     
     // Date filter - use local timezone for comparison
     if (appliedDateFilter) {
       const subDate = new Date(submission.submittedAt);
       const submissionDate = `${subDate.getFullYear()}-${String(subDate.getMonth() + 1).padStart(2, '0')}-${String(subDate.getDate()).padStart(2, '0')}`;
-      const filterDate = format(appliedDateFilter, "yyyy-MM-dd");
       return matchesSearch && submissionDate === filterDate;
     }
     
     return matchesSearch;
-  }) || [];
+    });
+  }, [allSubmissions, selectedAssignment, deferredSearchQuery, appliedDateFilter]);
+
+  useEffect(() => { setPage(1); }, [selectedAssignment, deferredSearchQuery, appliedDateFilter]);
+  const totalPages = Math.max(1, Math.ceil(filteredSubmissions.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const visibleSubmissions = filteredSubmissions.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   // Button state for the full cross-assignment scan: busy while we are either
   // starting it or watching a running one, with live counts once available.
@@ -688,7 +699,17 @@ export default function Submissions() {
         </Card>
       ) : (
         <div className="space-y-4">
-          {filteredSubmissions.map((submission: Submission) => (
+          <div className="flex flex-wrap items-center justify-between gap-3" aria-label="Submission pages">
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredSubmissions.length)} of {filteredSubmissions.length.toLocaleString()} submissions
+            </p>
+            <div className="flex items-center gap-3">
+              <Button variant="outline" size="sm" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</Button>
+              <span className="text-sm">Page {currentPage} of {totalPages}</span>
+              <Button variant="outline" size="sm" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)}>Next</Button>
+            </div>
+          </div>
+          {visibleSubmissions.map((submission: Submission) => (
             <Card key={submission.id} className="hover:shadow-md transition-shadow" data-testid={`card-submission-${submission.id}`}>
               <CardHeader className="pb-3">
                 <div className="flex items-center justify-between">

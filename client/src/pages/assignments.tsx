@@ -34,29 +34,11 @@ export default function Assignments() {
     queryKey: ["/api/assignments"],
   });
 
-  // Fetch submission counts for all assignments
-  const { data: submissionCounts = {} } = useQuery<Record<string, number>>({
-    queryKey: ["/api/assignments", "submission-counts"],
-    queryFn: async () => {
-      if (!assignments) return {};
-      
-      const counts: Record<string, number> = {};
-      
-      for (const assignment of assignments) {
-        const response = await fetch(`/api/assignments/${assignment.id}/submissions`, {
-          credentials: "include",
-        });
-        if (response.ok) {
-          const submissions = await response.json();
-          counts[assignment.id] = submissions.length;
-        } else {
-          counts[assignment.id] = 0;
-        }
-      }
-      
-      return counts;
-    },
-    enabled: !!assignments && assignments.length > 0,
+  // Share one small aggregate request with the dashboard, not one file-heavy
+  // submissions request per assignment.
+  const { data: assignmentStats = {}, isLoading: countsLoading, error: countsError } = useQuery<Record<string, { submissions: number; graded: number }>>({
+    queryKey: ["/api/assignments", "summary"],
+    staleTime: 30000,
   });
 
   const deleteAssignmentMutation = useMutation({
@@ -264,7 +246,7 @@ export default function Assignments() {
                       data-testid={`link-submissions-${assignment.id}`}
                     >
                       <Users className="mr-2 w-4 h-4" />
-                      <span>{submissionCounts[assignment.id] || 0} submissions</span>
+                      <span>{countsError ? "Counts unavailable" : countsLoading ? "Loading count…" : `${assignmentStats[assignment.id]?.submissions || 0} submissions`}</span>
                     </div>
                     
                     <div className="flex items-center text-sm text-muted-foreground">
@@ -276,10 +258,10 @@ export default function Assignments() {
                   <div className="pt-2">
                     <div className="flex items-center justify-between text-xs text-muted-foreground mb-1">
                       <span>Grading Progress</span>
-                      <span>0%</span>
+                      <span>{countsError ? "Unavailable" : countsLoading ? "…" : `${Math.round(((assignmentStats[assignment.id]?.graded || 0) / (assignmentStats[assignment.id]?.submissions || 1)) * 100)}%`}</span>
                     </div>
                     <div className="w-full bg-muted rounded-full h-2">
-                      <div className="bg-primary h-2 rounded-full" style={{ width: "0%" }}></div>
+                      <div className="bg-primary h-2 rounded-full" style={{ width: `${Math.round(((assignmentStats[assignment.id]?.graded || 0) / (assignmentStats[assignment.id]?.submissions || 1)) * 100)}%` }}></div>
                     </div>
                   </div>
                 </div>

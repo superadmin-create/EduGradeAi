@@ -1,6 +1,6 @@
 import { type User, type InsertUser, type Assignment, type InsertAssignment, type Submission, type InsertSubmission, type GradingResult, type InsertGradingResult, type College, type InsertCollege, type PlagiarismResult, type InsertPlagiarismResult, type OtpRequest, type InsertOtpRequest, type CrossAssignmentFlag, type InsertCrossAssignmentFlag, users, assignments, submissions, gradingResults, colleges, plagiarismResults, otpRequests, crossAssignmentFlags } from "@shared/schema";
 import { db } from "./db";
-import { eq, and, sql, or, like, lt, gt, inArray } from "drizzle-orm";
+import { eq, and, sql, or, like, lt, gt, inArray, getTableColumns, type SQL } from "drizzle-orm";
 
 export interface IStorage {
   getCollege(id: string): Promise<College | undefined>;
@@ -18,6 +18,7 @@ export interface IStorage {
   getAssignment(id: string): Promise<Assignment | undefined>;
   getAssignments(userId: string): Promise<Assignment[]>;
   getAssignmentsByCollege(collegeId: string): Promise<Assignment[]>;
+  getAssignmentSummaries(userId: string): Promise<Record<string, { submissions: number; graded: number }>>;
   createAssignment(assignment: InsertAssignment): Promise<Assignment>;
   updateAssignment(id: string, assignment: Partial<Assignment>): Promise<Assignment | undefined>;
   deleteAssignment(id: string): Promise<boolean>;
@@ -150,17 +151,21 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getAssignmentsByCollege(collegeId: string): Promise<Assignment[]> {
-    const collegeUsers = await db.select().from(users).where(eq(users.collegeId, collegeId));
-    const userIds = collegeUsers.map(u => u.id);
-    
-    if (userIds.length === 0) return [];
-    
-    const allAssignments: Assignment[] = [];
-    for (const userId of userIds) {
-      const userAssignments = await this.getAssignments(userId);
-      allAssignments.push(...userAssignments);
-    }
-    return allAssignments;
+    return db.select(getTableColumns(assignments)).from(assignments)
+      .innerJoin(users, eq(assignments.userId, users.id))
+      .where(eq(users.collegeId, collegeId));
+  }
+
+  async getAssignmentSummaries(userId: string): Promise<Record<string, { submissions: number; graded: number }>> {
+    const rows = await db.select({
+      id: assignments.id,
+      submissions: sql<number>`count(${submissions.id})::int`,
+      graded: sql<number>`(count(${submissions.id}) filter (where ${submissions.isGraded} = true))::int`,
+    }).from(assignments)
+      .leftJoin(submissions, eq(submissions.assignmentId, assignments.id))
+      .where(eq(assignments.userId, userId))
+      .groupBy(assignments.id);
+    return Object.fromEntries(rows.map(({ id, submissions, graded }) => [id, { submissions, graded }]));
   }
 
   async createAssignment(insertAssignment: InsertAssignment): Promise<Assignment> {
@@ -226,9 +231,6 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getAllSubmissionsByCollege(collegeId: string): Promise<any[]> {
-    const collegeAssignments = await this.getAssignmentsByCollege(collegeId);
-    if (collegeAssignments.length === 0) return [];
-    const assignmentIds = collegeAssignments.map(a => a.id);
     const allSubs = await db.select({
       id: submissions.id,
       assignmentId: submissions.assignmentId,
@@ -238,9 +240,11 @@ export class DatabaseStorage implements IStorage {
       fileName: submissions.fileName,
       submittedAt: submissions.submittedAt,
       isGraded: submissions.isGraded,
-    }).from(submissions).where(
-      inArray(submissions.assignmentId, assignmentIds)
-    );
+      assignmentTitle: assignments.title,
+    }).from(submissions)
+      .innerJoin(assignments, eq(submissions.assignmentId, assignments.id))
+      .innerJoin(users, eq(assignments.userId, users.id))
+      .where(eq(users.collegeId, collegeId));
     return allSubs;
   }
 
@@ -332,17 +336,12 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getGradingResults(assignmentId: string): Promise<GradingResult[]> {
-    const assignmentSubmissions = await this.getSubmissions(assignmentId);
-    const submissionIds = assignmentSubmissions.map(s => s.id);
-    
-    if (submissionIds.length === 0) return [];
-    
-    const results: GradingResult[] = [];
-    for (const subId of submissionIds) {
-      const [result] = await db.select().from(gradingResults).where(eq(gradingResults.submissionId, subId));
-      if (result) results.push(result);
-    }
-    return results;
+    // Keep the existing one-result-per-submission behavior without loading
+    // document contents or making a separate query for every student.
+    return db.selectDistinctOn([gradingResults.submissionId], getTableColumns(gradingResults))
+      .from(gradingResults)
+      .innerJoin(submissions, eq(gradingResults.submissionId, submissions.id))
+      .where(eq(submissions.assignmentId, assignmentId));
   }
 
   async createGradingResult(insertResult: InsertGradingResult): Promise<GradingResult> {
@@ -386,35 +385,33 @@ export class DatabaseStorage implements IStorage {
     totalStudents: number;
     averageGrade: number;
   }> {
-    const userAssignments = await this.getAssignments(userId);
-    const totalAssignments = userAssignments.length;
+    return this.summarizeAssignments(eq(assignments.userId, userId));
+  }
 
-    let pendingGrading = 0;
-    const studentIds = new Set<string>();
-    let totalGrades = 0;
-    let gradeCount = 0;
-
-    for (const assignment of userAssignments) {
-      const assignmentSubmissions = await this.getSubmissions(assignment.id);
-      const ungradedSubmissions = assignmentSubmissions.filter(s => !s.isGraded);
-      pendingGrading += ungradedSubmissions.length;
-
-      assignmentSubmissions.forEach(s => studentIds.add(s.studentId));
-
-      const results = await this.getGradingResults(assignment.id);
-      results.forEach(r => {
-        totalGrades += r.percentage;
-        gradeCount++;
-      });
-    }
-
-    const averageGrade = gradeCount > 0 ? Math.round(totalGrades / gradeCount) : 0;
-
+  private async summarizeAssignments(scope: SQL) {
+    // Aggregate in PostgreSQL: no file data, feedback, or per-student queries.
+    const result = await db.execute(sql`
+      WITH scoped_assignments AS (
+        SELECT ${assignments.id} AS id FROM ${assignments} WHERE ${scope}
+      ), scoped_submissions AS (
+        SELECT s.id, s.student_id, s.is_graded
+        FROM submissions s JOIN scoped_assignments a ON a.id = s.assignment_id
+      ), scoped_grades AS (
+        SELECT DISTINCT ON (g.submission_id) g.submission_id, g.percentage
+        FROM grading_results g JOIN scoped_submissions s ON s.id = g.submission_id
+      )
+      SELECT
+        (SELECT count(*)::int FROM scoped_assignments) AS total_assignments,
+        (SELECT count(*)::int FROM scoped_submissions WHERE is_graded = false) AS pending_grading,
+        (SELECT count(DISTINCT student_id)::int FROM scoped_submissions) AS total_students,
+        (SELECT coalesce(avg(percentage), 0)::float8 FROM scoped_grades) AS average_grade
+    `);
+    const row = result.rows[0];
     return {
-      totalAssignments,
-      pendingGrading,
-      totalStudents: studentIds.size,
-      averageGrade,
+      totalAssignments: Number(row.total_assignments),
+      pendingGrading: Number(row.pending_grading),
+      totalStudents: Number(row.total_students),
+      averageGrade: Math.round(Number(row.average_grade)),
     };
   }
 
@@ -438,35 +435,13 @@ export class DatabaseStorage implements IStorage {
       };
     }
 
-    const collegeAssignments = await this.getAssignmentsByCollege(collegeId);
-    const totalAssignments = collegeAssignments.length;
-
-    let pendingGrading = 0;
-    const studentIds = new Set<string>();
-    let totalGrades = 0;
-    let gradeCount = 0;
-
-    for (const assignment of collegeAssignments) {
-      const assignmentSubmissions = await this.getSubmissions(assignment.id);
-      const ungradedSubmissions = assignmentSubmissions.filter(s => !s.isGraded);
-      pendingGrading += ungradedSubmissions.length;
-
-      assignmentSubmissions.forEach(s => studentIds.add(s.studentId));
-
-      const results = await this.getGradingResults(assignment.id);
-      results.forEach(r => {
-        totalGrades += r.percentage;
-        gradeCount++;
-      });
-    }
-
-    const averageGrade = gradeCount > 0 ? Math.round(totalGrades / gradeCount) : 0;
+    const stats = await this.summarizeAssignments(inArray(
+      assignments.userId,
+      db.select({ id: users.id }).from(users).where(eq(users.collegeId, collegeId))
+    ));
 
     return {
-      totalAssignments,
-      pendingGrading,
-      totalStudents: studentIds.size,
-      averageGrade,
+      ...stats,
       quotaUsed: college.usedQuota,
       quotaTotal: college.quota ?? null,
     };
