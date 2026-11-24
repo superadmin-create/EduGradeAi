@@ -34,7 +34,7 @@ function Brand() {
     <div className="flex flex-col items-start gap-3 px-6 py-7">
       <BrandLogo onDark className="w-[136px]" />
       <div>
-        <h1 className="font-display text-[15px] font-extrabold tracking-tight text-white">AI Grader</h1>
+        <h1 className="font-display text-[15px] font-extrabold tracking-tight text-white">Assignment Checker</h1>
         <p className="mt-0.5 text-[11px] tracking-wide text-sidebar-foreground/70">FACULTY WORKSPACE</p>
       </div>
     </div>
@@ -94,7 +94,7 @@ export default function Sidebar({ mobileOpen, onMobileOpenChange }: SidebarProps
       <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
         <SheetContent side="left" className="sidebar w-[min(84vw,300px)] overflow-y-auto border-sidebar-border p-0 text-sidebar-foreground sm:max-w-[300px]">
           <SheetHeader className="sr-only">
-            <SheetTitle>AI Grader navigation</SheetTitle>
+            <SheetTitle>Assignment Checker navigation</SheetTitle>
             <SheetDescription>Navigate your faculty workspace.</SheetDescription>
           </SheetHeader>
           <Brand />

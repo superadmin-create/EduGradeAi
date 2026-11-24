@@ -75,7 +75,7 @@ export default function Login({ onLoginSuccess }: LoginProps) {
           <div className="absolute -right-8 -top-12 h-48 w-48 rounded-full border border-white/10" aria-hidden="true" />
           <div className="relative flex flex-col items-start gap-3">
             <BrandLogo onDark className="w-[158px]" />
-            <span className="font-display text-sm font-bold tracking-tight">AI Grader</span>
+            <span className="font-display text-sm font-bold tracking-tight">Assignment Checker</span>
           </div>
           <div className="relative max-w-sm py-10">
             <p className="mb-4 text-[11px] font-semibold uppercase tracking-[0.2em] text-sidebar-foreground/65">For the work that matters</p>
