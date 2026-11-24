@@ -19,12 +19,16 @@ import StudentAssignmentPortal from "@/pages/student-assignment-portal";
 import NotFound from "@/pages/not-found";
 
 function AuthenticatedRouter() {
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   return (
-    <div className="flex h-screen bg-background">
-      <Sidebar />
-      <div className="flex-1 flex flex-col overflow-hidden">
-        <Header />
-        <main className="flex-1 overflow-y-auto p-6">
+    <div className="flex h-[100dvh] overflow-hidden bg-background">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-card focus:px-4 focus:py-3 focus:text-foreground focus:shadow-lg">
+        Skip to content
+      </a>
+      <Sidebar mobileOpen={mobileNavOpen} onMobileOpenChange={setMobileNavOpen} />
+      <div className="min-w-0 flex-1 flex flex-col overflow-hidden">
+        <Header onMenuClick={() => setMobileNavOpen(true)} />
+        <main id="main-content" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
           <Switch>
             <Route path="/" component={Dashboard} />
             <Route path="/assignments" component={Assignments} />
@@ -44,7 +48,7 @@ function AuthenticatedRouter() {
 function AppContent() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
 
-  const { data: session, isLoading, refetch } = useQuery({
+  const { data: session, isLoading, refetch } = useQuery<{ user?: { id: string } | null }>({
     queryKey: ["/api/auth/session"],
     retry: false,
   });
@@ -67,8 +71,26 @@ function AppContent() {
 
   if (isLoading || isAuthenticated === null) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+      <div className="min-h-[100dvh] bg-background" aria-busy="true" aria-label="Loading your workspace">
+        <span className="sr-only">Loading your workspace</span>
+        <div className="hidden min-h-[100dvh] md:flex">
+          <div className="sidebar w-[248px] shrink-0 p-7">
+            <div className="h-10 w-36 animate-pulse rounded-lg bg-sidebar-accent" />
+            <div className="mt-12 space-y-3">
+              {Array.from({ length: 6 }).map((_, index) => <div key={index} className="h-10 animate-pulse rounded-lg bg-sidebar-accent/70" />)}
+            </div>
+          </div>
+          <div className="flex-1 p-8">
+            <div className="h-16 animate-pulse rounded-xl bg-card" />
+            <div className="mt-8 grid grid-cols-4 gap-4">
+              {Array.from({ length: 4 }).map((_, index) => <div key={index} className="h-32 animate-pulse rounded-xl border border-border bg-card" />)}
+            </div>
+            <div className="mt-5 h-48 animate-pulse rounded-xl border border-border bg-card" />
+          </div>
+        </div>
+        <div className="flex min-h-[100dvh] items-center justify-center md:hidden">
+          <div className="h-12 w-[min(80vw,300px)] animate-pulse rounded-xl bg-card" />
+        </div>
       </div>
     );
   }

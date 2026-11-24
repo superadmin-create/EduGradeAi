@@ -9,15 +9,14 @@ export default function Dashboard() {
     <div className="space-y-6">
       <StatsCards />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(320px,0.9fr)]">
         <AssignmentUpload />
-        <div></div>
+        <GradingStatus />
       </div>
 
       <RecentAssignments />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <GradingStatus />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <BatchUpload />
       </div>
     </div>

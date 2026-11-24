@@ -1,64 +1,108 @@
+import { useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { cn } from "@/lib/utils";
-import { 
-  GraduationCap, 
-  LayoutDashboard, 
-  Upload, 
-  FileText, 
-  Users, 
-  BarChart3, 
+import {
+  GraduationCap,
+  LayoutDashboard,
+  Upload,
+  FileText,
+  Users,
+  BarChart3,
   Settings,
-  Search
+  Search,
+  ArrowUpRight,
 } from "lucide-react";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 const navigationItems = [
-  { href: "/", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/assignments", label: "Assignments", icon: FileText },
-  { href: "/upload", label: "Upload Submission", icon: Upload },
-  { href: "/submissions", label: "Student Submissions", icon: Users },
-  { href: "/search", label: "Search Students", icon: Search },
-  { href: "/grading-results", label: "Grading Results", icon: BarChart3 },
-  { href: "/settings", label: "Settings", icon: Settings },
+  { href: "/", label: "Overview", testId: "dashboard", icon: LayoutDashboard },
+  { href: "/assignments", label: "Assignments", testId: "assignments", icon: FileText },
+  { href: "/upload", label: "Upload work", testId: "upload-submission", icon: Upload },
+  { href: "/submissions", label: "Submissions", testId: "student-submissions", icon: Users },
+  { href: "/search", label: "Find students", testId: "search-students", icon: Search },
+  { href: "/grading-results", label: "Grading results", testId: "grading-results", icon: BarChart3 },
+  { href: "/settings", label: "Settings", testId: "settings", icon: Settings },
 ];
 
-export default function Sidebar() {
-  const [location] = useLocation();
+interface SidebarProps {
+  mobileOpen: boolean;
+  onMobileOpenChange: (open: boolean) => void;
+}
 
+function Brand() {
   return (
-    <div className="sidebar w-64 text-white shadow-lg flex-shrink-0">
-      <div className="p-6">
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center">
-            <GraduationCap className="text-xl" />
-          </div>
-          <div>
-            <h1 className="text-xl font-bold">AI Grader</h1>
-            <p className="text-sm opacity-80">Assignment Management</p>
-          </div>
-        </div>
+    <div className="flex items-center gap-3 px-6 py-7">
+      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sidebar-primary text-sidebar-primary-foreground shadow-sm">
+        <GraduationCap className="h-5 w-5" aria-hidden="true" />
       </div>
-      
-      <nav className="px-4 pb-4">
-        {navigationItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = location === item.href;
-          
+      <div>
+        <h1 className="font-display text-[15px] font-extrabold tracking-tight text-white">AI Grader</h1>
+        <p className="mt-0.5 text-[11px] tracking-wide text-sidebar-foreground/70">FACULTY WORKSPACE</p>
+      </div>
+    </div>
+  );
+}
+
+function Navigation({ onNavigate }: { onNavigate?: () => void }) {
+  const [location] = useLocation();
+  return (
+    <nav aria-label="Main navigation" className="px-3 pb-5">
+      <p className="mb-2 px-3 pt-2 text-[10px] font-bold uppercase tracking-[0.16em] text-sidebar-foreground/50">Workspace</p>
+      <div className="space-y-1">
+        {navigationItems.map(({ href, label, testId, icon: Icon }) => {
+          const active = location === href || (href !== "/" && location.startsWith(`${href}/`));
           return (
             <Link
-              key={item.href}
-              href={item.href}
+              key={href}
+              href={href}
+              onClick={onNavigate}
+              aria-current={active ? "page" : undefined}
               className={cn(
-                "navigation-item flex items-center space-x-3 px-4 py-3 rounded-lg mb-2",
-                isActive && "active"
+                "navigation-item group flex min-h-11 items-center gap-3 rounded-lg px-3 text-[13px] font-medium",
+                active && "active"
               )}
-              data-testid={`nav-${item.label.toLowerCase().replace(/\s+/g, '-')}`}
+              data-testid={`nav-${testId}`}
             >
-              <Icon className="w-5 h-5" />
-              <span>{item.label}</span>
+              <Icon className={cn("h-[17px] w-[17px] shrink-0 opacity-75", active && "opacity-100")} aria-hidden="true" />
+              <span className="flex-1">{label}</span>
+              {active && <span className="h-1.5 w-1.5 rounded-full bg-sidebar-primary" aria-hidden="true" />}
             </Link>
           );
         })}
-      </nav>
-    </div>
+      </div>
+    </nav>
+  );
+}
+
+export default function Sidebar({ mobileOpen, onMobileOpenChange }: SidebarProps) {
+  const [location] = useLocation();
+  useEffect(() => {
+    onMobileOpenChange(false);
+  }, [location, onMobileOpenChange]);
+
+  return (
+    <>
+      <aside className="sidebar hidden h-[100dvh] w-[248px] shrink-0 flex-col overflow-y-auto border-r border-sidebar-border md:flex">
+        <Brand />
+        <Navigation />
+        <div className="mt-auto border-t border-sidebar-border px-6 py-5">
+          <div className="flex items-center justify-between text-[11px] text-sidebar-foreground/55">
+            <span>ACADEMIC TOOLS</span>
+            <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-sidebar-foreground/75">A clear view of every assignment, submission, and grade.</p>
+        </div>
+      </aside>
+      <Sheet open={mobileOpen} onOpenChange={onMobileOpenChange}>
+        <SheetContent side="left" className="sidebar w-[min(84vw,300px)] overflow-y-auto border-sidebar-border p-0 text-sidebar-foreground sm:max-w-[300px]">
+          <SheetHeader className="sr-only">
+            <SheetTitle>AI Grader navigation</SheetTitle>
+            <SheetDescription>Navigate your faculty workspace.</SheetDescription>
+          </SheetHeader>
+          <Brand />
+          <Navigation onNavigate={() => onMobileOpenChange(false)} />
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }
