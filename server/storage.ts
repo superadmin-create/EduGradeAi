@@ -319,15 +319,17 @@ export class DatabaseStorage implements IStorage {
   }
 
   async deleteSubmission(id: string): Promise<boolean> {
-    // Delete all rows that reference this submission via a non-cascading FK
-    // before deleting the submission itself, or the delete fails with a
-    // foreign key violation.
-    await db.delete(gradingResults).where(eq(gradingResults.submissionId, id));
-    await db.delete(plagiarismResults).where(eq(plagiarismResults.submissionId, id));
-    await db.delete(crossAssignmentFlags).where(eq(crossAssignmentFlags.submissionId, id));
-    // Then delete the submission
-    await db.delete(submissions).where(eq(submissions.id, id));
-    return true;
+    return db.transaction(async tx => {
+      // Keep each item atomic. A batch reports success/failure per submission.
+      const [existing] = await tx.select({ id: submissions.id }).from(submissions)
+        .where(eq(submissions.id, id)).for("update");
+      if (!existing) return false;
+      await tx.delete(gradingResults).where(eq(gradingResults.submissionId, id));
+      await tx.delete(plagiarismResults).where(eq(plagiarismResults.submissionId, id));
+      await tx.delete(crossAssignmentFlags).where(eq(crossAssignmentFlags.submissionId, id));
+      await tx.delete(submissions).where(eq(submissions.id, id));
+      return true;
+    });
   }
 
   async getGradingResult(submissionId: string): Promise<GradingResult | undefined> {

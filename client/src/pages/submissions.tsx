@@ -13,6 +13,9 @@ import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 import UploadModal from "@/components/submissions/upload-modal";
 import { apiRequest } from "@/lib/queryClient";
+import { Checkbox } from "@/components/ui/checkbox";
+import SelectionToolbar from "@/components/submissions/selection-toolbar";
+import { sortSubmissions, type SubmissionSort } from "@/lib/submission-tools";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,6 +44,9 @@ export default function Submissions() {
   const [exportDate, setExportDate] = useState<Date | undefined>(undefined);
   const [appliedDateFilter, setAppliedDateFilter] = useState<Date | undefined>(undefined);
   const [isExporting, setIsExporting] = useState(false);
+  const [sortOrder, setSortOrder] = useState<SubmissionSort>("newest");
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const [checkingPlagiarism, setCheckingPlagiarism] = useState<string | null>(null);
   const [plagiarismResults, setPlagiarismResults] = useState<Record<string, any>>({});
@@ -194,6 +200,7 @@ export default function Submissions() {
   interface Assignment {
     id: string;
     title: string;
+    createdAt?: string;
   }
 
   interface Submission {
@@ -305,7 +312,7 @@ export default function Submissions() {
   const filteredSubmissions = useMemo(() => {
     const search = deferredSearchQuery.toLowerCase();
     const filterDate = appliedDateFilter ? format(appliedDateFilter, "yyyy-MM-dd") : null;
-    return allSubmissions.filter((submission: Submission) => {
+    return sortSubmissions(allSubmissions.filter((submission: Submission) => {
     if (selectedAssignment !== "all" && submission.assignmentId !== selectedAssignment) return false;
     // Text search filter
     const matchesSearch = submission.studentName.toLowerCase().includes(search) ||
@@ -321,10 +328,14 @@ export default function Submissions() {
     }
     
     return matchesSearch;
-    });
-  }, [allSubmissions, selectedAssignment, deferredSearchQuery, appliedDateFilter]);
+    }), sortOrder);
+  }, [allSubmissions, selectedAssignment, deferredSearchQuery, appliedDateFilter, sortOrder]);
 
-  useEffect(() => { setPage(1); }, [selectedAssignment, deferredSearchQuery, appliedDateFilter]);
+  useEffect(() => { setPage(1); }, [selectedAssignment, deferredSearchQuery, appliedDateFilter, sortOrder]);
+  useEffect(() => { setSelectedIds(new Set()); }, [selectedAssignment, deferredSearchQuery, appliedDateFilter]);
+  const sortedAssignments = useMemo(() => [...(assignments || [])].sort((a, b) =>
+    (Date.parse(b.createdAt || "") || 0) - (Date.parse(a.createdAt || "") || 0) || a.title.localeCompare(b.title)
+  ), [assignments]);
   const totalPages = Math.max(1, Math.ceil(filteredSubmissions.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const visibleSubmissions = filteredSubmissions.slice((currentPage - 1) * pageSize, currentPage * pageSize);
@@ -528,37 +539,51 @@ export default function Submissions() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-4">
-        <div className="flex items-center space-x-4">
+        <fieldset disabled={bulkBusy} className="flex min-w-0 flex-wrap items-center gap-3">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground h-4 w-4" />
             <Input
               placeholder="Search submissions..."
+              aria-label="Search submissions"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10 w-64"
+              className="pl-10 w-full sm:w-64"
               data-testid="input-search-submissions"
             />
           </div>
           
-          <Select value={selectedAssignment} onValueChange={setSelectedAssignment}>
+          <Select value={selectedAssignment} onValueChange={setSelectedAssignment} disabled={bulkBusy}>
             <SelectTrigger className="w-48" data-testid="select-filter-assignment">
               <SelectValue placeholder="Filter by assignment" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Assignments</SelectItem>
-              {assignments?.map((assignment) => (
+              {sortedAssignments.map((assignment) => (
                 <SelectItem key={assignment.id} value={assignment.id}>
                   {assignment.title}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-        </div>
+          <Select value={sortOrder} onValueChange={value => setSortOrder(value as SubmissionSort)} disabled={bulkBusy}>
+            <SelectTrigger className="w-44" aria-label="Sort submissions" data-testid="select-submission-sort"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="newest">Newest first</SelectItem>
+              <SelectItem value="oldest">Oldest first</SelectItem>
+              <SelectItem value="student">Student name A–Z</SelectItem>
+            </SelectContent>
+          </Select>
+          {(selectedAssignment !== "all" || searchQuery || appliedDateFilter) && (
+            <Button type="button" variant="ghost" size="sm" onClick={() => {
+              setSelectedAssignment("all"); setSearchQuery(""); setAppliedDateFilter(undefined); setExportDate(undefined);
+            }}>Clear filters</Button>
+          )}
+        </fieldset>
         
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Popover>
             <PopoverTrigger asChild>
-              <Button variant="outline" className="w-48" data-testid="button-date-filter">
+              <Button variant="outline" className="w-48" disabled={bulkBusy} data-testid="button-date-filter">
                 <Calendar className="mr-2 h-4 w-4" />
                 {appliedDateFilter ? format(appliedDateFilter, "MMM d, yyyy") : "Filter by date"}
               </Button>
@@ -645,7 +670,7 @@ export default function Submissions() {
                 setIsRunningCrossCheck(false);
               }
             }}
-            disabled={crossCheckBusy}
+            disabled={bulkBusy || crossCheckBusy}
             data-testid="button-cross-check-all"
           >
             {crossCheckBusy ? (
@@ -665,6 +690,20 @@ export default function Submissions() {
         </div>
       </div>
 
+      <SelectionToolbar filtered={filteredSubmissions} visible={visibleSubmissions} selected={selectedIds}
+        onSelectionChange={setSelectedIds} onBusyChange={setBulkBusy}
+        onSuccess={(action, id, result) => {
+          if (action === "delete") {
+            queryClient.setQueryData<Submission[]>(["/api/submissions/all"], previous => previous?.filter(row => row.id !== id));
+          } else if (action === "plagiarism") {
+            setPlagiarismResults(previous => ({ ...previous, [id]: result }));
+          }
+        }}
+        onFinished={() => {
+          for (const key of ["/api/submissions/all", "/api/assignments", "/api/stats", "/api/cross-similarity/flagged", "/api/grading-results"]) {
+            queryClient.invalidateQueries({ queryKey: [key] });
+          }
+        }} />
       {submissionsLoading ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
@@ -704,16 +743,24 @@ export default function Submissions() {
               Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredSubmissions.length)} of {filteredSubmissions.length.toLocaleString()} submissions
             </p>
             <div className="flex items-center gap-3">
-              <Button variant="outline" size="sm" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</Button>
+              <Button variant="outline" size="sm" disabled={bulkBusy || currentPage === 1} onClick={() => setPage(currentPage - 1)}>Previous</Button>
               <span className="text-sm">Page {currentPage} of {totalPages}</span>
-              <Button variant="outline" size="sm" disabled={currentPage === totalPages} onClick={() => setPage(currentPage + 1)}>Next</Button>
+              <Button variant="outline" size="sm" disabled={bulkBusy || currentPage === totalPages} onClick={() => setPage(currentPage + 1)}>Next</Button>
             </div>
           </div>
           {visibleSubmissions.map((submission: Submission) => (
-            <Card key={submission.id} className="hover:shadow-md transition-shadow" data-testid={`card-submission-${submission.id}`}>
+            <Card key={submission.id} className={`hover:shadow-md transition-shadow ${selectedIds.has(submission.id) ? "ring-2 ring-primary" : ""}`} data-testid={`card-submission-${submission.id}`}>
               <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-wrap items-center gap-3">
+                    <Checkbox checked={selectedIds.has(submission.id)} disabled={bulkBusy}
+                      aria-label={`Select submission from ${submission.studentName}, ${submission.studentId}`}
+                      data-testid={`select-submission-${submission.id}`}
+                      onCheckedChange={checked => setSelectedIds(previous => {
+                        const next = new Set(previous);
+                        if (checked) next.add(submission.id); else next.delete(submission.id);
+                        return next;
+                      })} />
                     <div className="flex items-center space-x-2">
                       {getStatusIcon(submission.isGraded)}
                       <CardTitle className="text-lg font-semibold text-foreground">
@@ -732,12 +779,12 @@ export default function Submissions() {
                       </Badge>
                     )}
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button 
                       variant="outline" 
                       size="sm" 
                       onClick={() => checkPlagiarism(submission.id)}
-                      disabled={checkingPlagiarism === submission.id}
+                      disabled={bulkBusy || checkingPlagiarism === submission.id}
                       data-testid={`button-plagiarism-check-${submission.id}`}
                     >
                       {checkingPlagiarism === submission.id ? (
@@ -762,6 +809,8 @@ export default function Submissions() {
                           size="icon"
                           className="h-8 w-8 text-muted-foreground hover:text-destructive"
                           data-testid={`button-delete-submission-${submission.id}`}
+                          aria-label={`Delete submission from ${submission.studentName}`}
+                          disabled={bulkBusy || deleteSubmissionMutation.isPending}
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
@@ -788,6 +837,7 @@ export default function Submissions() {
                 </div>
               </CardHeader>
               <CardContent>
+                <p className="mb-3 text-xs font-medium text-muted-foreground">{submission.assignmentTitle || "Assignment"}</p>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
                   <div className="flex items-center text-sm text-muted-foreground">
                     <User className="mr-2 w-4 h-4" />
@@ -796,7 +846,7 @@ export default function Submissions() {
                   
                   <div className="flex items-center text-sm text-muted-foreground">
                     <FileText className="mr-2 w-4 h-4" />
-                    <span>{submission.fileName || "Text submission"}</span>
+                    <span className="min-w-0 break-words">{submission.fileName || "Text submission"}</span>
                   </div>
                   
                   <div className="flex items-center text-sm text-muted-foreground">
@@ -822,7 +872,7 @@ export default function Submissions() {
                     variant="outline"
                     size="sm"
                     onClick={() => regradeSubmission(submission.id)}
-                    disabled={regrading === submission.id}
+                    disabled={bulkBusy || regrading === submission.id}
                     data-testid={`button-regrade-${submission.id}`}
                   >
                     {regrading === submission.id ? (

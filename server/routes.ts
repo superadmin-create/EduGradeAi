@@ -285,6 +285,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Delete submission
   app.delete("/api/submissions/:id", requireAuth, async (req, res) => {
     try {
+      const submission = await storage.getSubmission(req.params.id);
+      if (!submission) return res.status(404).json({ message: "Submission not found" });
+      const assignment = await storage.getAssignment(submission.assignmentId);
+      const owner = assignment ? await storage.getUser(assignment.userId) : undefined;
+      if (!owner || owner.collegeId !== req.session.collegeId) {
+        return res.status(403).json({ message: "Access denied" });
+      }
       const deleted = await storage.deleteSubmission(req.params.id);
       if (!deleted) {
         return res.status(404).json({ message: "Submission not found" });
