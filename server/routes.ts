@@ -16,6 +16,7 @@ import { db } from "./db";
 import { users } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { pushToGitHub } from "./services/githubService";
+import { wakeSubmissionProcessor } from "./services/backgroundProcessor";
 
 // Generate URL-friendly slug from title
 function generateSlug(title: string): string {
@@ -96,7 +97,9 @@ function requireAuth(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
-export async function registerRoutes(app: Express): Promise<Server> {
+export async function registerRoutes(app: Express, publicSubmissionEffects = {
+  wakeSubmissionProcessor, sendSubmissionConfirmationEmail,
+}): Promise<Server> {
   app.use(
     session({
       secret: process.env.SESSION_SECRET || "ai-grader-secret-key",
@@ -488,6 +491,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: "Assignment not found" });
       }
 
+      if (submission.needsVisionProcessing || (submission.processingStatus && submission.processingStatus !== "complete")) {
+        return res.status(409).json({ message: "This submission is still being processed or needs instructor review. Please wait for processing before grading." });
+      }
+
       // Grade using AI
       const gradingResult = await gradeAssignment({
         caseStudyContent: assignment.caseStudyContent,
@@ -527,7 +534,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const college = await storage.getCollege(collegeId);
       const submissions = await storage.getSubmissions(req.params.id);
-      const ungradedSubmissions = submissions.filter(s => !s.isGraded);
+      const ungradedSubmissions = submissions.filter(s => !s.isGraded && !s.needsVisionProcessing
+        && (!s.processingStatus || s.processingStatus === "complete"));
 
       const results = [];
       const errors = [];
@@ -730,6 +738,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const assignmentUser = await storage.getUser(assignment.userId);
       if (!assignmentUser || assignmentUser.collegeId !== collegeId) {
         return res.status(403).json({ message: "Access denied" });
+      }
+
+      // The instructor UI uses this endpoint for both Grade and Regrade.
+      // Never grade a receipt placeholder or race the durable worker.
+      if (submission.needsVisionProcessing || (submission.processingStatus && submission.processingStatus !== "complete")) {
+        return res.status(409).json({ message: "This submission is still being processed or needs instructor review. Please wait for processing before grading." });
       }
 
       // Check quota
@@ -1191,49 +1205,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
 
-      let content = "";
-      let fileName = null;
-      let rawFileData: string | null = null;
-      let fileMimeType: string | null = null;
-      let needsVisionProcessing = false;
-
-      // Process file in fast mode (skips Vision API for embedded images, much faster)
-      if (req.file) {
-        const processedFile = await processUploadedFile(
-          req.file.buffer,
-          req.file.originalname,
-          req.file.mimetype,
-          true // fastMode - skip Vision API for embedded images in documents
-        );
-        content = processedFile.content;
-        fileName = processedFile.originalName;
-        
-        // Always store raw file data for download capability
-        rawFileData = req.file.buffer.toString('base64');
-        fileMimeType = req.file.mimetype;
-        
-        // Check if content is mostly empty (likely image-based PDF/PPTX that needs Vision processing)
-        const contentWithoutPageMarkers = content.replace(/---\s*Page\s*\d+\s*---/g, '').replace(/---\s*Slide\s*\d+\s*---/g, '').trim();
-        const hasSubstantiveContent = contentWithoutPageMarkers.length > 50;
-        
-        if (!hasSubstantiveContent) {
-          needsVisionProcessing = true;
-          content = "[Processing images - grading will complete shortly...]";
-        }
-      } else if (req.body.content) {
-        content = req.body.content;
-      }
-
-      // Create submission with extracted content (or placeholder if Vision processing needed)
+      // Persist the validated bytes and pending state in ONE transaction before
+      // acknowledging receipt. Even small images can take minutes to extract.
+      const needsVisionProcessing = !!req.file;
       const { submission, created } = await storage.createPublicSubmission({
         assignmentId: assignment.id,
         studentName,
         studentId,
         studentEmail: normalizedEmail,
-        content,
-        fileName,
-        rawFileData,
-        fileMimeType,
+        content: req.file ? "[Processing file - original received and saved.]" : req.body.content,
+        fileName: req.file?.originalname ?? null,
+        rawFileData: req.file ? req.file.buffer.toString("base64") : null,
+        fileMimeType: req.file?.mimetype ?? null,
       }, needsVisionProcessing);
       if (!created) {
         return res.status(409).json({ message: "You have already submitted this assignment. Only one submission is allowed per email address." });
@@ -1241,7 +1224,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Send confirmation email if student provided email
       if (studentEmail) {
-        sendSubmissionConfirmationEmail(
+        publicSubmissionEffects.sendSubmissionConfirmationEmail(
           studentEmail,
           studentName,
           assignment.title,
@@ -1252,44 +1235,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Respond to student immediately
       res.status(201).json({ 
-        message: needsVisionProcessing 
-          ? "Submission received! Processing images and grading will complete shortly."
-          : "Submission received successfully! Your assignment is being graded.",
+        message: "Submission received and saved successfully! Processing and grading will continue in the background.",
         submissionId: submission.id,
         studentName: submission.studentName,
         submittedAt: submission.submittedAt
       });
 
-      // Only grade immediately if no Vision processing needed
-      // Vision processing + grading will happen in background processor
-      if (!needsVisionProcessing && (college.quota === null || college.usedQuota < college.quota)) {
-        (async () => {
-          try {
-            const gradingResult = await gradeAssignment({
-              caseStudyContent: assignment.caseStudyContent,
-              studentResponse: content,
-              maxPoints: assignment.maxPoints,
-              assignmentTitle: assignment.title,
-            });
-
-            await storage.createGradingResult({
-              submissionId: submission.id,
-              aiAnalysis: gradingResult,
-              finalScore: Math.round(gradingResult.score),
-              maxScore: Math.round(gradingResult.maxScore),
-              percentage: Math.round(gradingResult.percentage),
-              feedback: gradingResult.feedback,
-            });
-            
-            await storage.incrementCollegeUsedQuota(college.id);
-            // Async cross-assignment similarity check
-            checkCrossAssignmentSimilarity(submission.id, college.id).catch(() => {});
-            console.log(`Background grading completed for submission ${submission.id}: ${gradingResult.grade}`);
-          } catch (gradingError) {
-            console.error("Failed to grade submission:", gradingError);
-          }
-        })();
-      }
+      publicSubmissionEffects.wakeSubmissionProcessor();
     } catch (error) {
       console.error("Public submission could not be completed", {
         name: (error as Error).name,

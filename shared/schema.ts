@@ -40,9 +40,8 @@ export const assignments = pgTable("assignments", {
 // check can't), but the live data already has ~20 email/assignment pairs
 // with multiple submissions from before this restriction existed. Adding the
 // constraint now would require deciding what to do with that historical
-// data first — see the follow-up task. The route-level check below covers
-// the actual request pattern (a student is not clicking submit twice within
-// milliseconds), so it ships first without touching existing rows.
+// data first. Public inserts instead use a transaction-scoped advisory lock
+// per assignment and normalized email, including simultaneous upload retries.
 export const submissions = pgTable("submissions", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   assignmentId: varchar("assignment_id").notNull().references(() => assignments.id),
@@ -54,6 +53,13 @@ export const submissions = pgTable("submissions", {
   fileMimeType: text("file_mime_type"),
   rawFileData: text("raw_file_data"),
   needsVisionProcessing: boolean("needs_vision_processing").default(false).notNull(),
+  // Null denotes a legacy submission. New public receipts start as pending.
+  processingStatus: text("processing_status").$type<"pending" | "processing" | "retry" | "complete" | "failed">(),
+  processingToken: text("processing_token"),
+  processingLeaseUntil: timestamp("processing_lease_until"),
+  processingAttempts: integer("processing_attempts").notNull().default(0),
+  processingNextAttemptAt: timestamp("processing_next_attempt_at"),
+  processingError: text("processing_error"),
   submittedAt: timestamp("submitted_at").default(sql`now()`).notNull(),
   isGraded: boolean("is_graded").default(false).notNull(),
 });
@@ -136,6 +142,12 @@ export const insertSubmissionSchema = createInsertSchema(submissions).omit({
   submittedAt: true,
   isGraded: true,
   needsVisionProcessing: true,
+  processingStatus: true,
+  processingToken: true,
+  processingLeaseUntil: true,
+  processingAttempts: true,
+  processingNextAttemptAt: true,
+  processingError: true,
 });
 
 export const insertGradingResultSchema = createInsertSchema(gradingResults).omit({

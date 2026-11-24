@@ -225,6 +225,12 @@ export class DatabaseStorage implements IStorage {
       fileName: submissions.fileName,
       fileMimeType: submissions.fileMimeType,
       needsVisionProcessing: submissions.needsVisionProcessing,
+      processingStatus: submissions.processingStatus,
+      processingToken: submissions.processingToken,
+      processingLeaseUntil: submissions.processingLeaseUntil,
+      processingAttempts: submissions.processingAttempts,
+      processingNextAttemptAt: submissions.processingNextAttemptAt,
+      processingError: submissions.processingError,
       submittedAt: submissions.submittedAt,
       isGraded: submissions.isGraded,
     }).from(submissions).where(eq(submissions.assignmentId, assignmentId));
@@ -305,6 +311,7 @@ export class DatabaseStorage implements IStorage {
         ...insertSubmission,
         studentEmail: email,
         needsVisionProcessing,
+        processingStatus: "pending",
       }).returning();
       return { submission, created: true };
     });
