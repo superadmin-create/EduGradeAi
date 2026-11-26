@@ -64,7 +64,7 @@ export default function StatsCards() {
 
   const cards: StatCard[] = [
     { label: "Total Assignments", value: stats.totalAssignments.toLocaleString(), detail: "Created in your workspace", icon: FileText, navigateTo: "/assignments" },
-    { label: "Pending Grading", value: stats.pendingGrading.toLocaleString(), detail: stats.pendingGrading ? "Submissions awaiting review" : "Nothing waiting for review", icon: Clock3, navigateTo: "/submissions" },
+    { label: "Pending Grading", value: stats.pendingGrading.toLocaleString(), detail: stats.pendingGrading ? "Submissions awaiting review" : "Nothing waiting for review", icon: Clock3, navigateTo: "/submissions?status=pending" },
     { label: "Students", value: stats.totalStudents.toLocaleString(), detail: "Across your submissions", icon: Users, navigateTo: "/search" },
     { label: "Avg. Grade", value: `${stats.averageGrade ?? 0}%`, detail: "Across graded submissions", icon: TrendingUp, navigateTo: "/grading-results" },
   ];

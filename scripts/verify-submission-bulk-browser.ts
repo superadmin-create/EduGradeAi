@@ -111,8 +111,8 @@ async function main() {
     console.log("PASS real browser defaults to newest submissions first");
     await clickText("Select all 3 matching");
     assert.ok((await body()).includes("3 selected"));
-    await clickText("Regrade");
-    await waitFor(async () => (await body()).includes("Each successful regrade"), "Regrade confirmation missing");
+    await clickText("Grade / retry");
+    await waitFor(async () => (await body()).includes("Pending work will be queued"), "Regrade confirmation missing");
     await clickText("Start checks");
     await waitFor(async () => (await body()).includes("2 completed, 1 failed"), "Partial failure not reported");
     assert.ok((await body()).includes("1 selected"));
@@ -142,6 +142,56 @@ async function main() {
     }
     assert.equal(await storage.deleteSubmission(newest.id), false);
     console.log("PASS mobile layout, delete cancellation, confirmed bulk deletion and dependent-record cleanup");
+
+    const input = async (selector: string, value: string) => {
+      assert.ok(await evaluate(`(() => {
+        const element = document.querySelector(${JSON.stringify(selector)});
+        if (!element) return false;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(element, ${JSON.stringify(value)});
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+        return true;
+      })()`), `Missing input ${selector}`);
+    };
+    await call("Page.navigate", { url: `${base}/assignments` });
+    await waitFor(async () => (await body()).includes("Old assignment fixture"), "Assignments missing");
+    await input('[data-testid="input-search-assignments"]', "New assignment");
+    await waitFor(async () => !(await body()).includes("Old assignment fixture") && (await body()).includes("New assignment fixture"), "Assignment search did not filter");
+    assert.ok(await evaluate("document.documentElement.scrollWidth <= 390"), "Assignment search overflows mobile");
+    console.log("PASS assignment search filters cards on mobile");
+
+    await call("Page.navigate", { url: `${base}/settings` });
+    await waitFor(async () => (await body()).includes("Old assignment fixture"), "Settings links missing");
+    await input('[data-testid="input-search-assignment-links"]', "new-assignment-fixture");
+    await waitFor(async () => !(await body()).includes("Old assignment fixture") && (await body()).includes("New assignment fixture"), "Link search did not match URL");
+    await input('[data-testid="input-search-assignment-links"]', "no-such-assignment");
+    await waitFor(async () => (await body()).includes("No assignment links match"), "Search empty state missing");
+    console.log("PASS settings searches assignment URLs and shows no-match feedback");
+
+    await db.insert(submissions).values([
+      { assignmentId: newAssignment.id, studentName: "Needs Original", studentId: "missing", content: "[Vision processing failed]", isGraded: false, processingStatus: "failed", processingError: "Ask the student for the original and upload it again." },
+      { assignmentId: newAssignment.id, studentName: "Retry Original", studentId: "retry", content: "[Processing file]", isGraded: false, processingStatus: "failed", processingError: "Temporary processing failure", fileName: "answer.txt", fileMimeType: "text/plain", rawFileData: Buffer.from("test original").toString("base64") },
+      { assignmentId: newAssignment.id, studentName: "Already Graded", studentId: "graded", content: "Answer", isGraded: true, processingStatus: "complete" },
+    ]);
+    await call("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await call("Page.navigate", { url: `${base}/` });
+    await waitFor(async () => await evaluate("!!document.querySelector('[data-testid=\"stat-card-pending-grading\"]')"), "Overview missing");
+    await evaluate("document.querySelector('[data-testid=\"stat-card-pending-grading\"]').click()");
+    await waitFor(async () => (await body()).includes("Needs Original"), "Pending card did not open pending submissions");
+    assert.ok((await evaluate("window.location.search")).includes("status=pending"));
+    assert.ok(!(await body()).includes("Already Graded"), "Graded work leaked into pending view");
+    assert.equal(await evaluate("document.querySelectorAll('[data-testid^=\"card-submission-\"]').length"), 2);
+    assert.ok((await body()).includes("Needs attention"));
+    assert.ok((await body()).includes("upload it again"));
+    console.log("PASS Overview opens only ungraded work and displays recovery guidance");
+
+    // Only intercept this instructor-triggered retry, so no paid AI job is
+    // launched. The real retry API and claims are covered by queue tests.
+    await call("Fetch.enable", { patterns: [{ urlPattern: "*/api/submissions/*/retry-processing" }] });
+    const pendingRows = await storage.getSubmissions(newAssignment.id);
+    const retryRow = pendingRows.find(row => row.studentId === "retry")!;
+    await evaluate(`document.querySelector('[data-testid="button-regrade-${retryRow.id}"]').click()`);
+    await waitFor(async () => aiRequests.some(url => url.endsWith("/retry-processing")), "Retry processing button did not request recovery");
+    console.log("PASS pending row retry uses the processing endpoint, not regrade (AI intercepted)");
   } finally {
     ws?.close();
     browser?.kill("SIGTERM");

@@ -247,6 +247,10 @@ export class DatabaseStorage implements IStorage {
       submittedAt: submissions.submittedAt,
       isGraded: submissions.isGraded,
       assignmentTitle: assignments.title,
+      processingStatus: submissions.processingStatus,
+      processingError: submissions.processingError,
+      needsVisionProcessing: submissions.needsVisionProcessing,
+      hasOriginalFile: sql<boolean>`${submissions.rawFileData} IS NOT NULL AND ${submissions.rawFileData} <> ''`,
     }).from(submissions)
       .innerJoin(assignments, eq(submissions.assignmentId, assignments.id))
       .innerJoin(users, eq(assignments.userId, users.id))

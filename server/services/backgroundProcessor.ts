@@ -1,5 +1,5 @@
 import { storage } from "../storage";
-import { processUploadedFile } from "./fileProcessor";
+import { processUploadedFile, sanitizeExtractedText } from "./fileProcessor";
 import { gradeAssignment } from "./openai";
 import { checkCrossAssignmentSimilarity } from "./crossSimilarityService";
 import * as queue from "./submissionQueue";
@@ -35,6 +35,7 @@ export async function processNextSubmission(
   const submission = await deps.claimSubmission(onlyId);
   if (!submission?.processingToken) return false;
   const token = submission.processingToken;
+  let stage = "loading submission";
   try {
     let content = submission.content;
     if (submission.needsVisionProcessing) {
@@ -43,17 +44,19 @@ export async function processNextSubmission(
         return true;
       }
       // Everything, including "fast" image extraction, happens AFTER receipt.
+      stage = "extracting text";
       const extracted = await withTimeout(deps.processUploadedFile(
         Buffer.from(submission.rawFileData, "base64"), submission.fileName || "file",
         submission.fileMimeType, false,
       ), timeouts.extraction);
-      content = extracted.content;
+      content = sanitizeExtractedText(extracted.content);
       if (!hasReadableContent(content)) {
         // Some extractors return empty text when their upstream service fails.
         // Keep the same bounded retry policy instead of failing on first try.
         await deps.retrySubmission(submission.id, token);
         return true;
       }
+      stage = "saving extracted text";
       if (!await deps.saveExtractedContent(submission.id, token, content)) return true;
     }
     if (!hasReadableContent(content)) {
@@ -61,6 +64,7 @@ export async function processNextSubmission(
       return true;
     }
 
+    stage = "loading grading context";
     const assignment = await deps.storage.getAssignment(submission.assignmentId);
     if (!assignment) throw new Error("Assignment not found");
     const user = await deps.storage.getUser(assignment.userId);
@@ -75,10 +79,12 @@ export async function processNextSubmission(
       await deps.deferForQuota(submission.id, token);
       return true;
     }
+    stage = "grading";
     const graded = await withTimeout(deps.gradeAssignment({
       caseStudyContent: assignment.caseStudyContent, studentResponse: content,
       maxPoints: assignment.maxPoints, assignmentTitle: assignment.title,
     }), timeouts.grading);
+    stage = "saving grade";
     const outcome = await deps.finishSubmission(submission.id, token, college.id, {
       submissionId: submission.id, aiAnalysis: graded,
       finalScore: Math.round(graded.score), maxScore: Math.round(graded.maxScore),
@@ -90,7 +96,10 @@ export async function processNextSubmission(
     }
   } catch (error) {
     // Do not overwrite extracted content or destroy originals on failure.
-    console.error("Submission processing failed", { submissionId: submission.id, name: (error as Error).name });
+    console.error("Submission processing failed", {
+      submissionId: submission.id, stage, name: (error as Error).name,
+      code: (error as Error & { code?: string }).code,
+    });
     await deps.retrySubmission(submission.id, token);
   }
   return true;

@@ -7,7 +7,7 @@ import { apiRequest } from "@/lib/queryClient";
 import { archiveFileName, runSubmissionBatch, type BatchFailure } from "@/lib/submission-tools";
 
 export type BulkAction = "delete" | "regrade" | "plagiarism" | "download";
-interface Row { id: string; studentName: string; fileName?: string }
+interface Row { id: string; studentName: string; fileName?: string; isGraded?: boolean }
 interface Props {
   filtered: Row[];
   visible: Row[];
@@ -67,7 +67,7 @@ export default function SelectionToolbar({ filtered, visible, selected, onSelect
           zip.file(archiveFileName(row), data);
         } else {
           const response = await apiRequest(action === "delete" ? "DELETE" : "POST",
-            `/api/submissions/${row.id}${action === "delete" ? "" : action === "regrade" ? "/regrade" : "/plagiarism-check"}`);
+            `/api/submissions/${row.id}${action === "delete" ? "" : action === "regrade" ? row.isGraded === false ? "/retry-processing" : "/regrade" : "/plagiarism-check"}`);
           const data = action === "delete" ? undefined : await response.json();
           onSuccess(action, row.id, data);
         }
@@ -116,7 +116,7 @@ export default function SelectionToolbar({ filtered, visible, selected, onSelect
         </div>
         {selectedRows.length > 0 && <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" disabled={busy || !files.length} onClick={() => run("download")}><Download className="mr-2 h-4 w-4" />Download ZIP ({files.length})</Button>
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm("regrade")}><RefreshCw className="mr-2 h-4 w-4" />Regrade</Button>
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm("regrade")}><RefreshCw className="mr-2 h-4 w-4" />Grade / retry</Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirm("plagiarism")}><Shield className="mr-2 h-4 w-4" />Recheck plagiarism</Button>
           <Button size="sm" variant="destructive" disabled={busy} onClick={() => setConfirm("delete")}><Trash2 className="mr-2 h-4 w-4" />Delete</Button>
         </div>}
@@ -128,6 +128,7 @@ export default function SelectionToolbar({ filtered, visible, selected, onSelect
       </div>}
       {report && <div role="status" className="space-y-2 text-sm">
         <p>{titles[report.action]}: {report.succeeded.length} {report.action === "download" ? "files included in ZIP" : "completed"}, {report.failed.length} failed{report.notAttempted ? `, ${report.notAttempted} not attempted` : ""}.</p>
+        {report.action === "regrade" && <p className="text-muted-foreground">For pending submissions, completion here means the retry request was accepted. Grading runs in the background; check each submission’s status.</p>}
         {report.failed.length > 0 && <details className="text-destructive"><summary className="cursor-pointer">View failures before retrying</summary>
           <ul className="max-h-40 list-inside list-disc overflow-auto pt-2">{report.failed.map(failure => <li key={failure.id}>{failure.name}: {failure.message}</li>)}</ul>
         </details>}
@@ -140,7 +141,7 @@ export default function SelectionToolbar({ filtered, visible, selected, onSelect
               {confirm === "delete"
                 ? `Permanently delete ${selectedRows.length} submissions, their files, grades and check results? This cannot be undone.`
                 : confirm === "regrade"
-                  ? `Regrade ${selectedRows.length} submissions? Each successful regrade uses grading quota and replaces the previous grade. This may take several minutes.`
+                  ? `Grade or retry ${selectedRows.length} submissions? Pending work will be queued for processing. Already graded work will be regraded, using grading quota and replacing its previous grade. This may take several minutes.`
                   : `Run a new plagiarism check on ${selectedRows.length} submissions? This may take several minutes.`}
               {" "}Actions run individually; failed items will be listed and stay selected.
             </AlertDialogDescription>

@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
-import { Copy, Link, ExternalLink, GraduationCap, Settings as SettingsIcon } from "lucide-react";
+import { Copy, Link, ExternalLink, GraduationCap, Search, Settings as SettingsIcon } from "lucide-react";
 import type { Assignment, College } from "@shared/schema";
 
 interface SessionData {
@@ -13,6 +14,7 @@ interface SessionData {
 
 export default function Settings() {
   const { toast } = useToast();
+  const [linkSearch, setLinkSearch] = useState("");
 
   const { data: session } = useQuery<SessionData>({
     queryKey: ["/api/auth/session"],
@@ -47,6 +49,9 @@ export default function Settings() {
     const slug = generateSlug(title);
     return `${baseUrl}/student/${collegeCode}/${slug}`;
   };
+  const matchingAssignments = (assignments || []).filter(assignment =>
+    `${assignment.title} ${getPortalLink(assignment.title)}`.toLowerCase().includes(linkSearch.trim().toLowerCase())
+  ).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
   return (
     <div className="space-y-6">
@@ -67,6 +72,12 @@ export default function Settings() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          <div className="relative mb-4">
+            <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+            <Input aria-label="Search assignment links" placeholder="Search by assignment name or link..."
+              value={linkSearch} onChange={event => setLinkSearch(event.target.value)}
+              className="pl-10" data-testid="input-search-assignment-links" />
+          </div>
           {assignmentsLoading ? (
             <div className="flex items-center justify-center py-8">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
@@ -79,7 +90,8 @@ export default function Settings() {
             </div>
           ) : (
             <div className="space-y-4">
-              {assignments.map((assignment) => {
+              {matchingAssignments.length === 0 && <p role="status" className="py-6 text-center text-muted-foreground">No assignment links match your search.</p>}
+              {matchingAssignments.map((assignment) => {
                 const portalLink = getPortalLink(assignment.title);
                 return (
                   <div

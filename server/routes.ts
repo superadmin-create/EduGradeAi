@@ -17,6 +17,7 @@ import { users } from "@shared/schema";
 import { eq } from "drizzle-orm";
 import { pushToGitHub } from "./services/githubService";
 import { wakeSubmissionProcessor } from "./services/backgroundProcessor";
+import { restartSubmission } from "./services/submissionQueue";
 
 // Generate URL-friendly slug from title
 function generateSlug(title: string): string {
@@ -716,6 +717,29 @@ export async function registerRoutes(app: Express, publicSubmissionEffects = {
     } catch (error) {
       console.error('File download error:', error);
       res.status(500).json({ message: "Failed to download file" });
+    }
+  });
+
+  app.post("/api/submissions/:id/retry-processing", requireAuth, async (req, res) => {
+    try {
+      const submission = await storage.getSubmission(req.params.id);
+      if (!submission) return res.status(404).json({ message: "Submission not found" });
+      const assignment = await storage.getAssignment(submission.assignmentId);
+      const owner = assignment && await storage.getUser(assignment.userId);
+      if (owner?.collegeId !== req.session.collegeId) return res.status(403).json({ message: "Access denied" });
+      const needsExtraction = submission.needsVisionProcessing || !submission.content.trim()
+        || /^\[(Processing|File processing|Error|Vision)/.test(submission.content);
+      if (needsExtraction && (!submission.rawFileData || !submission.fileMimeType)) {
+        return res.status(409).json({ message: "No usable original file is saved. Ask the student for the original and upload it again." });
+      }
+      if (!await restartSubmission(submission.id)) {
+        return res.status(409).json({ message: "This submission is already graded or is currently processing." });
+      }
+      publicSubmissionEffects.wakeSubmissionProcessor();
+      res.status(202).json({ message: "Processing queued. You can keep using the app while grading finishes." });
+    } catch (error) {
+      console.error("Retry processing failed", { name: (error as Error).name });
+      res.status(500).json({ message: "Could not queue processing. Please try again." });
     }
   });
 

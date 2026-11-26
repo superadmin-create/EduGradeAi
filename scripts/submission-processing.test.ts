@@ -12,6 +12,7 @@ import { registerRoutes } from "../server/routes";
 import { requestErrorHandler } from "../server/http-error-handler";
 import { processNextSubmission, type ProcessorDependencies } from "../server/services/backgroundProcessor";
 import * as queue from "../server/services/submissionQueue";
+import { processUploadedFile } from "../server/services/fileProcessor";
 
 const original = Buffer.from("Original uploaded bytes, preserved exactly");
 const graded = {
@@ -396,4 +397,76 @@ test("public text submissions also enter the durable queue without file extracti
     processUploadedFile: async () => { assert.fail("Text receipt must not extract a nonexistent file"); },
   }), submissionId);
   assert.equal((await storage.getSubmission(submissionId))?.processingStatus, "complete");
+});
+
+test("legacy error placeholders with originals are extracted instead of remaining pending", async () => {
+  const saved = await receipt();
+  await storage.updateSubmission(saved.id, {
+    processingStatus: null, needsVisionProcessing: false,
+    content: "[Error: Original file data not available for processing. Please resubmit your assignment.]",
+  });
+  let extracted = 0;
+  await processNextSubmission(deps({
+    processUploadedFile: async () => {
+      extracted++;
+      return { id: "fixture", originalName: "answer.png", content: "Recovered readable answer", size: original.length, type: "image/png" };
+    },
+  }), saved.id);
+  assert.equal(extracted, 1);
+  const recovered = await storage.getSubmission(saved.id);
+  assert.equal(recovered?.isGraded, true);
+  assert.equal(recovered?.processingStatus, "complete");
+  assert.equal(recovered?.rawFileData, original.toString("base64"));
+});
+
+test("null characters from document extraction cannot block the database checkpoint", async () => {
+  const source = Buffer.from("Readable\u0000student\u0000answer");
+  const extracted = await processUploadedFile(source, "answer.txt", "text/plain", false);
+  assert.equal(extracted.content, "Readable student answer");
+  const saved = await receipt();
+  await processNextSubmission(deps({
+    processUploadedFile: async () => ({ ...extracted, content: "Readable\u0000student\u0000answer" }),
+    gradeAssignment: async request => {
+      assert.equal(request.studentResponse, "Readable student answer");
+      return graded;
+    },
+  }), saved.id);
+  const result = await storage.getSubmission(saved.id);
+  assert.equal(result?.processingStatus, "complete");
+  assert.equal(result?.content, "Readable student answer");
+  assert.equal(result?.rawFileData, original.toString("base64"));
+});
+
+test("legacy failures with lost originals become actionable, not endlessly pending", async () => {
+  const saved = await receipt();
+  await storage.updateSubmission(saved.id, {
+    processingStatus: null, needsVisionProcessing: false, rawFileData: null,
+    content: "[Vision processing failed: Grading timeout after 60 seconds. Please resubmit your assignment.]",
+  });
+  await processNextSubmission(deps({
+    gradeAssignment: async () => { assert.fail("Never grade an error placeholder"); },
+  }), saved.id);
+  const failed = await storage.getSubmission(saved.id);
+  assert.equal(failed?.processingStatus, "failed");
+  assert.match(failed?.processingError || "", /upload it again/);
+  assert.equal(await queue.claimSubmission(saved.id), undefined);
+  const response = await fetch(`${base}/api/submissions/${saved.id}/retry-processing`, {
+    method: "POST", headers: { Cookie: authCookie },
+  });
+  assert.equal(response.status, 409);
+});
+
+test("instructor retry requeues failures, protects live leases and completed grades", async () => {
+  const saved = await receipt();
+  await storage.updateSubmission(saved.id, { processingStatus: "failed", processingAttempts: 5 });
+  const retry = () => fetch(`${base}/api/submissions/${saved.id}/retry-processing`, {
+    method: "POST", headers: { Cookie: authCookie },
+  });
+  assert.equal((await fetch(`${base}/api/submissions/${saved.id}/retry-processing`, { method: "POST" })).status, 401);
+  assert.equal((await retry()).status, 202);
+  assert.equal((await storage.getSubmission(saved.id))?.processingAttempts, 0);
+  assert.ok(await queue.claimSubmission(saved.id));
+  assert.equal((await retry()).status, 409);
+  await storage.updateSubmission(saved.id, { processingStatus: "complete", isGraded: true });
+  assert.equal((await retry()).status, 409);
 });

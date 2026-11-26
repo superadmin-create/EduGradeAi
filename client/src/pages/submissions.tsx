@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useDeferredValue } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { Search, FileText, User, Calendar, CheckCircle, Clock, Download, FileSpreadsheet, Trash2, Shield, AlertTriangle, Bot, Users, RefreshCw, Mail, GitCompare } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,7 +32,8 @@ export default function Submissions() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const searchParams = new URLSearchParams(window.location.search);
+  const urlSearch = useSearch();
+  const searchParams = new URLSearchParams(urlSearch);
   const assignmentFromQuery = searchParams.get('assignment') || "all";
   
   const [searchQuery, setSearchQuery] = useState("");
@@ -47,6 +48,26 @@ export default function Submissions() {
   const [sortOrder, setSortOrder] = useState<SubmissionSort>("newest");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
+  const [statusFilter, setStatusFilter] = useState(searchParams.get("status") || "all");
+  useEffect(() => {
+    const params = new URLSearchParams(urlSearch);
+    setStatusFilter(params.get("status") || "all");
+    setSelectedAssignment(params.get("assignment") || "all");
+  }, [urlSearch]);
+  const changeStatus = (status: string) => {
+    setStatusFilter(status);
+    const params = new URLSearchParams();
+    if (status !== "all") params.set("status", status);
+    if (selectedAssignment !== "all") params.set("assignment", selectedAssignment);
+    setLocation(`/submissions${params.size ? `?${params}` : ""}`, { replace: true });
+  };
+  const changeAssignment = (assignment: string) => {
+    setSelectedAssignment(assignment);
+    const params = new URLSearchParams();
+    if (statusFilter !== "all") params.set("status", statusFilter);
+    if (assignment !== "all") params.set("assignment", assignment);
+    setLocation(`/submissions${params.size ? `?${params}` : ""}`, { replace: true });
+  };
 
   const [checkingPlagiarism, setCheckingPlagiarism] = useState<string | null>(null);
   const [plagiarismResults, setPlagiarismResults] = useState<Record<string, any>>({});
@@ -215,6 +236,9 @@ export default function Submissions() {
     submittedAt: string;
     isGraded: boolean;
     assignmentTitle?: string;
+    processingStatus?: string | null;
+    processingError?: string | null;
+    hasOriginalFile?: boolean;
   }
 
   const { data: assignments } = useQuery<Assignment[]>({
@@ -314,6 +338,9 @@ export default function Submissions() {
     const filterDate = appliedDateFilter ? format(appliedDateFilter, "yyyy-MM-dd") : null;
     return sortSubmissions(allSubmissions.filter((submission: Submission) => {
     if (selectedAssignment !== "all" && submission.assignmentId !== selectedAssignment) return false;
+    if (statusFilter === "pending" && submission.isGraded) return false;
+    if (statusFilter === "graded" && !submission.isGraded) return false;
+    if (statusFilter === "failed" && (submission.isGraded || submission.processingStatus !== "failed")) return false;
     // Text search filter
     const matchesSearch = submission.studentName.toLowerCase().includes(search) ||
       submission.studentId.toLowerCase().includes(search) ||
@@ -329,10 +356,10 @@ export default function Submissions() {
     
     return matchesSearch;
     }), sortOrder);
-  }, [allSubmissions, selectedAssignment, deferredSearchQuery, appliedDateFilter, sortOrder]);
+  }, [allSubmissions, selectedAssignment, deferredSearchQuery, appliedDateFilter, sortOrder, statusFilter]);
 
-  useEffect(() => { setPage(1); }, [selectedAssignment, deferredSearchQuery, appliedDateFilter, sortOrder]);
-  useEffect(() => { setSelectedIds(new Set()); }, [selectedAssignment, deferredSearchQuery, appliedDateFilter]);
+  useEffect(() => { setPage(1); }, [selectedAssignment, deferredSearchQuery, appliedDateFilter, sortOrder, statusFilter]);
+  useEffect(() => { setSelectedIds(new Set()); }, [selectedAssignment, deferredSearchQuery, appliedDateFilter, statusFilter]);
   const sortedAssignments = useMemo(() => [...(assignments || [])].sort((a, b) =>
     (Date.parse(b.createdAt || "") || 0) - (Date.parse(a.createdAt || "") || 0) || a.title.localeCompare(b.title)
   ), [assignments]);
@@ -363,11 +390,25 @@ export default function Submissions() {
     return <Clock className="h-4 w-4 text-muted-foreground" />;
   };
 
-  const getStatusBadge = (isGraded: boolean) => {
-    if (isGraded) {
+  const getStatusBadge = (submission: Submission) => {
+    if (submission.isGraded) {
       return <Badge className="bg-accent/10 text-accent">Graded</Badge>;
     }
-    return <Badge variant="outline">Pending</Badge>;
+    const labels: Record<string, string> = { pending: "Queued", processing: "Processing", retry: "Waiting to retry", failed: "Needs attention" };
+    return <Badge variant={submission.processingStatus === "failed" ? "destructive" : "outline"}>{labels[submission.processingStatus || ""] || "Pending"}</Badge>;
+  };
+
+  const retryProcessing = async (id: string) => {
+    setRegrading(id);
+    try {
+      const response = await apiRequest("POST", `/api/submissions/${id}/retry-processing`);
+      const result = await response.json();
+      toast({ title: "Processing queued", description: result.message });
+      queryClient.invalidateQueries({ queryKey: ["/api/submissions/all"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/stats"] });
+    } catch (error: any) {
+      toast({ title: "Cannot retry processing", description: error.message, variant: "destructive" });
+    } finally { setRegrading(null); }
   };
 
   const fetchExportData = async () => {
@@ -552,7 +593,7 @@ export default function Submissions() {
             />
           </div>
           
-          <Select value={selectedAssignment} onValueChange={setSelectedAssignment} disabled={bulkBusy}>
+          <Select value={selectedAssignment} onValueChange={changeAssignment} disabled={bulkBusy}>
             <SelectTrigger className="w-48" data-testid="select-filter-assignment">
               <SelectValue placeholder="Filter by assignment" />
             </SelectTrigger>
@@ -573,9 +614,19 @@ export default function Submissions() {
               <SelectItem value="student">Student name A–Z</SelectItem>
             </SelectContent>
           </Select>
-          {(selectedAssignment !== "all" || searchQuery || appliedDateFilter) && (
+          <Select value={statusFilter} onValueChange={changeStatus} disabled={bulkBusy}>
+            <SelectTrigger className="w-48" aria-label="Filter by grading status" data-testid="select-submission-status"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All grading statuses</SelectItem>
+              <SelectItem value="pending">Pending grading</SelectItem>
+              <SelectItem value="failed">Needs attention</SelectItem>
+              <SelectItem value="graded">Graded</SelectItem>
+            </SelectContent>
+          </Select>
+          {(selectedAssignment !== "all" || searchQuery || appliedDateFilter || statusFilter !== "all") && (
             <Button type="button" variant="ghost" size="sm" onClick={() => {
-              setSelectedAssignment("all"); setSearchQuery(""); setAppliedDateFilter(undefined); setExportDate(undefined);
+              setSelectedAssignment("all"); setSearchQuery(""); setAppliedDateFilter(undefined); setExportDate(undefined); setStatusFilter("all");
+              setLocation("/submissions", { replace: true });
             }}>Clear filters</Button>
           )}
         </fieldset>
@@ -717,7 +768,7 @@ export default function Submissions() {
             <FileText className="h-12 w-12 text-muted-foreground mb-4" />
             <h3 className="text-lg font-semibold text-foreground mb-2">No submissions found</h3>
             <p className="text-muted-foreground text-center mb-4">
-              Students haven't submitted any work yet, or you haven't created any assignments.
+              {statusFilter === "pending" ? "No ungraded submissions match your filters." : "No submissions match your filters. Try clearing the filters or upload student work."}
             </p>
             <div className="flex space-x-2">
               <Button 
@@ -767,7 +818,7 @@ export default function Submissions() {
                         {submission.studentName}
                       </CardTitle>
                     </div>
-                    {getStatusBadge(submission.isGraded)}
+                    {getStatusBadge(submission)}
                     {crossSimilarityResults[submission.id]?.maxSimilarityScore > 0 && (
                       <Badge
                         variant={crossSimilarityResults[submission.id].maxSimilarityScore >= 70 ? "destructive" : "secondary"}
@@ -838,6 +889,12 @@ export default function Submissions() {
               </CardHeader>
               <CardContent>
                 <p className="mb-3 text-xs font-medium text-muted-foreground">{submission.assignmentTitle || "Assignment"}</p>
+                {!submission.isGraded && submission.processingError && (
+                  <p role="status" className="mb-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
+                    {submission.processingError}
+                    {!submission.hasOriginalFile && submission.processingStatus === "failed" && " Use Upload Submissions to upload a replacement original; do not delete this receipt first."}
+                  </p>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
                   <div className="flex items-center text-sm text-muted-foreground">
                     <User className="mr-2 w-4 h-4" />
@@ -871,8 +928,8 @@ export default function Submissions() {
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => regradeSubmission(submission.id)}
-                    disabled={bulkBusy || regrading === submission.id}
+                    onClick={() => submission.isGraded ? regradeSubmission(submission.id) : retryProcessing(submission.id)}
+                    disabled={bulkBusy || regrading === submission.id || (!submission.isGraded && submission.processingStatus === "processing")}
                     data-testid={`button-regrade-${submission.id}`}
                   >
                     {regrading === submission.id ? (
@@ -880,7 +937,7 @@ export default function Submissions() {
                     ) : (
                       <RefreshCw className="h-4 w-4 mr-2" />
                     )}
-                    {submission.isGraded ? "Regrade" : "Grade"}
+                    {submission.isGraded ? "Regrade" : submission.processingStatus === "processing" ? "Processing…" : "Retry processing"}
                   </Button>
                   
                   {submission.isGraded && submission.studentEmail && (

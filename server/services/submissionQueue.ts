@@ -15,12 +15,9 @@ export async function claimSubmission(onlyId?: string) {
       sql`(
         (${submissions.processingStatus} IN ('pending', 'retry')
           AND (${submissions.processingNextAttemptAt} IS NULL OR ${submissions.processingNextAttemptAt} <= now()))
-        OR (${submissions.processingStatus} = 'processing' AND ${submissions.processingLeaseUntil} <= now())
-        OR (${submissions.processingStatus} IS NULL AND (
-          ${submissions.needsVisionProcessing} = true OR
-          (${submissions.isGraded} = false AND trim(${submissions.content}) <> ''
-            AND ${submissions.content} !~ '^\\[(Processing|File processing|Error|Vision)')
-        ))
+        OR (${submissions.processingStatus} = 'processing' AND
+          (${submissions.processingLeaseUntil} IS NULL OR ${submissions.processingLeaseUntil} <= now()))
+        OR (${submissions.processingStatus} IS NULL AND ${submissions.isGraded} = false)
       )`,
     )).orderBy(asc(submissions.processingNextAttemptAt), asc(submissions.submittedAt))
       .limit(1).for("update", { skipLocked: true });
@@ -31,6 +28,11 @@ export async function claimSubmission(onlyId?: string) {
       processingLeaseUntil: sql`now() + ${PROCESSING_LEASE_MS} * interval '1 millisecond'`,
       processingAttempts: sql`${submissions.processingAttempts} + 1`,
       processingError: null,
+      // Legacy failures sometimes cleared needsVisionProcessing even though
+      // content is only an error message. Re-extract if the original survives.
+      needsVisionProcessing: sql`CASE WHEN ${submissions.processingStatus} IS NULL
+        AND (trim(${submissions.content}) = '' OR ${submissions.content} ~ '^\\[(Processing|File processing|Error|Vision)')
+        THEN true ELSE ${submissions.needsVisionProcessing} END`,
     }).where(eq(submissions.id, candidate.id)).returning();
     return claimed;
   });
@@ -55,7 +57,9 @@ export async function retrySubmission(id: string, token: string, terminal = fals
     processingStatus: sql`CASE WHEN ${terminal} OR ${submissions.processingAttempts} >= ${MAX_PROCESSING_ATTEMPTS}
       THEN 'failed' ELSE 'retry' END`,
     processingError: terminal
-      ? "No readable content could be extracted. The original file is preserved for instructor review."
+      ? sql`CASE WHEN ${submissions.rawFileData} IS NULL OR ${submissions.rawFileData} = ''
+          THEN 'The earlier processing attempt left no usable text or original file. Ask the student for the original and upload it again.'
+          ELSE 'No readable content could be extracted. The original file is preserved for instructor review.' END`
       : sql`CASE WHEN ${submissions.processingAttempts} >= ${MAX_PROCESSING_ATTEMPTS}
         THEN 'Automatic processing stopped after repeated failures. The original file is preserved for instructor review.'
         ELSE 'Processing did not finish. The original file is preserved; temporary failures will be retried.' END`,
@@ -63,6 +67,21 @@ export async function retrySubmission(id: string, token: string, terminal = fals
     processingToken: null,
     processingLeaseUntil: null,
   }).where(ownedClaim(id, token));
+}
+
+// Explicit instructor retry only. Never reset a live claim or repeat completed
+// grading. Atomic predicate protects against another instance claiming the job.
+export async function restartSubmission(id: string): Promise<boolean> {
+  const rows = await db.update(submissions).set({
+    processingStatus: "pending", processingAttempts: 0, processingError: null,
+    processingNextAttemptAt: null, processingToken: null, processingLeaseUntil: null,
+    needsVisionProcessing: sql`${submissions.needsVisionProcessing} OR trim(${submissions.content}) = ''
+      OR ${submissions.content} ~ '^\\[(Processing|File processing|Error|Vision)'`,
+  }).where(and(eq(submissions.id, id), eq(submissions.isGraded, false),
+    sql`(${submissions.processingStatus} IS DISTINCT FROM 'processing'
+      OR ${submissions.processingLeaseUntil} IS NULL OR ${submissions.processingLeaseUntil} <= now())`,
+  )).returning({ id: submissions.id });
+  return rows.length > 0;
 }
 
 export async function deferForQuota(id: string, token: string): Promise<void> {

@@ -18,3 +18,14 @@ Treat startup scans as recovery, not a guarantee of processing while scaled to
 zero. A wall-clock grading deadline during zero web traffic requires a separate
 always-on or scheduled execution decision; do not silently change deployment
 type or claim an in-process timer provides that guarantee.
+
+Normalize null characters out of extracted document text before database
+checkpoints; preserve the uploaded bytes unchanged.
+
+**Why:** a real PDF's text layer contained U+0000, which PostgreSQL text rejects.
+Extraction succeeded but every checkpoint failed, leaving the upload retrying.
+
+**How to apply:** cover extraction and worker persistence with null-character
+fixtures. Legacy error placeholders are not student answers: re-extract only
+when an original survives, otherwise request the original rather than grade
+the error message.

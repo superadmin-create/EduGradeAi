@@ -260,6 +260,7 @@ export async function processUploadedFile(
       throw new Error(`Unsupported file type: ${mimeType}. Supported formats: PDF, DOCX, PPTX, XLSX, XLS, CSV, TXT, MD, PNG, JPG, JPEG, GIF`);
     }
 
+    content = sanitizeExtractedText(content);
     if (!content || content.trim().length === 0) {
       // For PDFs and presentations, return empty content so the submit route can flag for Vision processing
       // instead of rejecting the submission outright
@@ -284,6 +285,12 @@ export async function processUploadedFile(
     console.error("Error processing file:", error);
     throw new Error(`Failed to process file ${originalName}: ${(error as Error).message}`);
   }
+}
+
+// PDF text layers and office documents can contain U+0000. PostgreSQL text
+// rejects it (22021), so normalize extracted text, never the original bytes.
+export function sanitizeExtractedText(content: string): string {
+  return content.replace(/\u0000/g, " ");
 }
 
 // Helper function to convert raw image data to base64 PNG

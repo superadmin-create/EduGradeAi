@@ -63,7 +63,7 @@ test("toolbar supports page selection and includes selection on other pages", ()
   assert.match(html, /Select this page/);
   assert.match(html, /3 selected/);
   assert.match(html, /Download ZIP \(2\)/);
-  assert.match(html, /Regrade/);
+  assert.match(html, /Grade \/ retry/);
   assert.match(html, /Recheck plagiarism/);
   assert.match(html, /Delete/);
 });

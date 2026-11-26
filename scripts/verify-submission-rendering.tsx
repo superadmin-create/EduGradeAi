@@ -28,7 +28,7 @@ for (const selected of ["all", "assignment-a", "nonexistent"]) {
   const start = performance.now();
   const html = renderToStaticMarkup(
     <QueryClientProvider client={client}>
-      <Router hook={() => ["/submissions", () => undefined]}><Submissions /></Router>
+      <Router hook={() => ["/submissions", () => undefined]} searchHook={() => selected === "all" ? "" : `assignment=${selected}`}><Submissions /></Router>
     </QueryClientProvider>
   );
   const cards = (html.match(/data-testid="card-submission-/g) || []).length;
