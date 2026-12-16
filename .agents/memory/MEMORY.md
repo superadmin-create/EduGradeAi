@@ -6,3 +6,4 @@
 - [Public upload retry safety](public-upload-reliability.md) — preserve historical duplicates; serialize new public inserts per assignment/email and verify saved receipt after uncertain responses.
 - [LeapUp brand direction](leapup-brand.md) — match the user’s existing leapup.in website and use their supplied logo.
 - [Submission processing lifecycle](submission-processing-lifecycle.md) — receipt durability is independent of Autoscale uptime; preserve originals and use recoverable, fenced processing.
+- [Dependency vulnerability fix approach](dependency-vuln-fixes.md) — overrides for deep transitive vulns, safe major bumps taken, xlsx has no npm fix (use SheetJS CDN tarball).
