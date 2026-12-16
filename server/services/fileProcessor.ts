@@ -359,3 +359,28 @@ export function validateFileUpload(file: Express.Multer.File): void {
     throw new Error('Invalid file type. Supported formats: PDF, DOCX, PPTX, PPT, XLSX, XLS, CSV, TXT, MD, PNG, JPG, JPEG, GIF');
   }
 }
+
+// Students may only submit PDF or Word documents. Instructor-side uploads
+// (manual add, bulk upload) keep the broader validateFileUpload above.
+export function validateStudentSubmissionFile(file: Express.Multer.File): void {
+  const maxSize = 10 * 1024 * 1024; // 10MB
+  const allowedTypes = [
+    'application/pdf',
+    'application/x-pdf',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ];
+  const allowedExtensions = ['.pdf', '.doc', '.docx'];
+
+  if (file.size > maxSize) {
+    throw new Error('File too large. Maximum size is 10MB.');
+  }
+
+  const hasValidExtension = allowedExtensions.some(ext => file.originalname.toLowerCase().endsWith(ext));
+  const hasValidType = allowedTypes.includes(file.mimetype) || file.mimetype.includes('pdf');
+
+  if (!hasValidType && !hasValidExtension) {
+    console.error(`Student submission validation failed - MIME type: ${file.mimetype}, filename: ${file.originalname}`);
+    throw new Error('Invalid file type. Only PDF and DOC/DOCX files are accepted.');
+  }
+}

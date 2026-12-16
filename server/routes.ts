@@ -6,7 +6,7 @@ import MemoryStore from "memorystore";
 import { storage } from "./storage";
 import { insertAssignmentSchema, insertSubmissionSchema, loginSchema, colleges } from "@shared/schema";
 import { gradeAssignment } from "./services/openai";
-import { processUploadedFile, validateFileUpload } from "./services/fileProcessor";
+import { processUploadedFile, validateFileUpload, validateStudentSubmissionFile } from "./services/fileProcessor";
 import { checkPlagiarism, getPlagiarismResult } from "./services/plagiarismService";
 import { checkCrossAssignmentSimilarity, runCrossSimilarityBackfill, isBackfillRunning, getBackfillProgress } from "./services/crossSimilarityService";
 import { sendSubmissionConfirmationEmail, sendOtpEmail, sendEvaluationEmail } from "./services/emailService";
@@ -1220,10 +1220,11 @@ export async function registerRoutes(app: Express, publicSubmissionEffects = {
         return res.status(400).json({ message: "File or content is required" });
       }
 
-      // Validate file if provided
+      // Validate file if provided. Students may only submit PDF or Word
+      // documents; instructor-side uploads keep the broader validator.
       if (req.file) {
         try {
-          validateFileUpload(req.file);
+          validateStudentSubmissionFile(req.file);
         } catch (error) {
           return res.status(400).json({ message: (error as Error).message });
         }

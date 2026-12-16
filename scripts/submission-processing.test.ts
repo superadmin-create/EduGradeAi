@@ -94,7 +94,7 @@ after(async () => {
   await db.$client.end();
 });
 
-function form(studentEmail = email, fileName = "answer.png", type = "image/png") {
+function form(studentEmail = email, fileName = "answer.pdf", type = "application/pdf") {
   const data = new FormData();
   data.set("studentName", "Durability test");
   data.set("studentId", "fixture");
@@ -118,7 +118,7 @@ test("public receipt is saved before slow extraction; retries preserve one origi
     headers: { Cookie: authCookie },
   });
   assert.equal(downloadBefore.status, 200);
-  assert.equal(downloadBefore.headers.get("content-type"), "image/png");
+  assert.equal(downloadBefore.headers.get("content-type"), "application/pdf");
   assert.deepEqual(Buffer.from(await downloadBefore.arrayBuffer()), original);
   const manualGrade = await fetch(`${base}/api/submissions/${saved!.id}/grade`, {
     method: "POST", headers: { Cookie: authCookie },

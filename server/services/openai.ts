@@ -1,6 +1,8 @@
 import OpenAI from "openai";
 
-// the newest OpenAI model is "gpt-5" which was released August 7, 2025. do not change this unless explicitly requested by the user
+// gpt-5 was deprecated by OpenAI (404 Not Found) on 2026-12-16; grading now uses
+// gpt-6.1-sol, the current default text model. Do not revert without checking
+// whether the previous model is still live.
 const openai = new OpenAI({ 
   apiKey: process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY_ENV_VAR || "default_key"
 });
@@ -58,7 +60,7 @@ Respond with a JSON object in this exact format:
 Be objective, fair, professional, constructive, and concise. Do not rewrite the student's work.`;
 
     const response = await openai.chat.completions.create({
-      model: "gpt-5",
+      model: "gpt-6.1-sol",
       messages: [
         {
           role: "system",

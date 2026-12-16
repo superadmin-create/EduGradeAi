@@ -170,15 +170,6 @@ export default function StudentPortal() {
       "application/pdf": [".pdf"],
       "application/msword": [".doc"],
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
-      "application/vnd.openxmlformats-officedocument.presentationml.presentation": [".pptx"],
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
-      "application/vnd.ms-excel": [".xls"],
-      "text/plain": [".txt"],
-      "text/markdown": [".md"],
-      "text/csv": [".csv"],
-      "image/png": [".png"],
-      "image/jpeg": [".jpg", ".jpeg"],
-      "image/gif": [".gif"],
     },
     maxFiles: 1,
     maxSize: 10 * 1024 * 1024,
@@ -529,7 +520,7 @@ export default function StudentPortal() {
                         <p className="text-muted-foreground">
                           {isDragActive ? "Drop your file here" : "Drag and drop your file here, or click to browse"}
                         </p>
-                        <p className="text-sm text-muted-foreground mt-1">Supported: PDF, DOC, DOCX, PPTX, XLSX, XLS, CSV, TXT, MD, PNG, JPG, GIF (max 10MB)</p>
+                        <p className="text-sm text-muted-foreground mt-1">Supported: PDF, DOC, DOCX (max 10MB)</p>
                       </div>
                     )}
                   </div>
